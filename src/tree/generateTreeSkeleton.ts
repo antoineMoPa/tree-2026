@@ -127,7 +127,7 @@ export function samplePolylineAt(points: Vector3[], fraction: number, outPoint: 
   return scaled;
 }
 
-function computeConeRadiusAt(shape: TreeShape, height: number): number {
+export function computeConeRadiusAt(shape: TreeShape, height: number): number {
   const t = (height - shape.lowestWhorlHeight) / (shape.height - shape.lowestWhorlHeight);
   const clamped = Math.min(1, Math.max(0, t));
   return shape.baseRadius * Math.pow(1 - clamped, 0.92) + 0.03;

@@ -22,3 +22,23 @@ Rendering cost:
 The tree stands in the room corner; branches bend along the walls (`wallLimits`).
 
 Hooks for decorations: `tree` group in `main.ts`. `generateTreeSkeleton()` returns every limb polyline, so ornaments can attach to branch tips.
+
+## Decorations (WIP)
+
+Asset code in `src/decorations/assets/` is copied from the asset exploration task (cm units, scaled ×0.01). Houses render their low meshes without the brick bake (the bake takes seconds per house).
+
+| Piece | How it's placed | Cost |
+|---|---|---|
+| Balls, glass icicles, snowflakes, candy canes, pinecones, star | Hung on outer twigs facing the room, spaced apart | ~230 meshes batched into ~50 by material |
+| C7 light string | Spiral around the cone, twinkles | 2 instanced draws + 4 weak fill lights |
+| Train + rails (no smoke) | Oval around the stand | Cars batched per car; blob shadows (shadow maps stay static) |
+| Streetlamps | Village around the track | Batched, no real lights |
+| Carousel ornament | One, hung on a lower branch facing the room; spins, horses bob | Batched per moving part |
+| 3 gifts (as authored, shown 1.5×) | Clustered inside the track, near the stand | Batched |
+| 3 tiny houses | On the foam, outside the track | Batched; lit panes flicker, no point lights |
+| Tunnel hill | Snow berm over the back curve, concrete headwalls with arches, dark lining | 4 draws |
+| Foam snow patch | Lumpy pad under the village, pressed against the walls; village sits on top | 1 draw, baked dip shading in vertex colors |
+
+- `?decorations=off` shows the bare tree, rendered on demand.
+- `?view=village` starts the camera on the train.
+- The glass icicles use alpha-blended glass instead of transmission, because transmission would render the tree twice per frame.

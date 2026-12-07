@@ -10,14 +10,26 @@ import {
   Scene,
   SpotLight,
   SRGBColorSpace,
+  Timer,
+  HalfFloatType,
+  Vector2,
   WebGLRenderer,
+  WebGLRenderTarget,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildContactShadow, buildRoom, buildTreeStand, DEFAULT_ROOM_LAYOUT } from './room/buildRoom';
 import { buildBarkMesh } from './tree/buildBarkMesh';
 import { buildNeedleMesh, NEEDLE_DENSITY_PRESETS } from './tree/buildNeedleMesh';
-import { DEFAULT_TREE_SHAPE, generateTreeSkeleton } from './tree/generateTreeSkeleton';
+import { DEFAULT_TREE_SHAPE, generateTreeSkeleton, type TreeSkeleton } from './tree/generateTreeSkeleton';
+import { buildTreeLightString } from './decorations/buildTreeLightString';
+import { buildUnderTreeVillage } from './decorations/buildUnderTreeVillage';
+import { hangDecorationsOnTree } from './decorations/hangDecorationsOnTree';
+import { hangCarouselOrnament } from './decorations/hangCarouselOrnament';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 type QualityLevel = keyof typeof NEEDLE_DENSITY_PRESETS;
 
@@ -68,7 +80,7 @@ function addLights(scene: Scene): void {
   scene.add(rim);
 }
 
-function buildTree(quality: QualityLevel): { tree: Group; needleCount: number } {
+function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; skeleton: TreeSkeleton } {
   // Keep twig axes a needle's length (plus trim depth) away from the walls so needles don't poke through.
   const needleMargin = 0.06; // also clears the chair rail and baseboard
   const skeleton = generateTreeSkeleton(7, {
@@ -83,7 +95,23 @@ function buildTree(quality: QualityLevel): { tree: Group; needleCount: number } 
   tree.add(buildBarkMesh(skeleton), needles);
   tree.position.y = 0.11; // trunk base sits inside the stand
   tree.name = 'tree';
-  return { tree, needleCount: needles.count };
+  return { tree, needleCount: needles.count, skeleton };
+}
+
+function readDecorationsEnabledFromUrl(): boolean {
+  return new URLSearchParams(location.search).get('decorations') !== 'off';
+}
+
+/** HDR render target with MSAA, then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
+function createComposer(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): { composer: EffectComposer; bloom: UnrealBloomPass } {
+  const size = renderer.getDrawingBufferSize(new Vector2());
+  const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.4, 0.3, 1.6);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+  return { composer, bloom };
 }
 
 function startApp(): void {
@@ -99,13 +127,16 @@ function startApp(): void {
   pmrem.dispose();
 
   const camera = new PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 40);
-  camera.position.set(2.6, 1.35, 3.3);
+  const isVillageView = new URLSearchParams(location.search).get('view') === 'village';
+  if (isVillageView) camera.position.set(1.5, 0.35, 1.5);
+  else camera.position.set(3.0, 1.3, 3.7);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(-0.05, 1.05, -0.1);
+  if (isVillageView) controls.target.set(0.2, 0.08, 0.2);
+  else controls.target.set(0.05, 1.12, 0.05);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.minDistance = 1.0;
+  controls.minDistance = isVillageView ? 0.3 : 1.0;
   controls.maxDistance = 6.5;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = 1.62;
@@ -124,18 +155,43 @@ function startApp(): void {
   };
   scene.add(buildRoom(), buildTreeStand(), buildContactShadow());
   recordTiming('room');
-  const { tree, needleCount } = buildTree(quality);
+  const { tree, needleCount, skeleton } = buildTree(quality);
   recordTiming('tree');
   scene.add(tree);
+
+  const animators: Array<(time: number, delta: number) => void> = [];
+  if (readDecorationsEnabledFromUrl()) {
+    const carousel = hangCarouselOrnament(skeleton);
+    // Keep the carousel's whole drop (hook to base, ~14 cm) clear of other ornaments.
+    const carouselClearance = [0, 0.07, 0.14].map((drop) => carousel.hangPoint.clone().setY(carousel.hangPoint.y - drop));
+    const decorations = hangDecorationsOnTree(skeleton, carouselClearance);
+    const lightString = buildTreeLightString(skeleton);
+    tree.add(decorations.group, lightString.group, carousel.group);
+    animators.push(carousel.animate);
+    const village = buildUnderTreeVillage(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
+    scene.add(village.group);
+    animators.push((time) => lightString.animate(time), village.animate);
+    recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
+  }
+  // Static scene: shadow maps render once, after everything that casts is in place.
   renderer.shadowMap.needsUpdate = true;
 
-  // Render on demand: frames are drawn only while the camera moves.
+  const { composer, bloom } = createComposer(renderer, scene, camera);
+  renderer.info.autoReset = false;
+  const timer = new Timer();
+  const isAnimated = animators.length > 0;
+
+  // Animated scenes (train, twinkling bulbs) draw every frame; a bare tree only while the camera moves.
   let frameRequested = false;
-  const renderFrame = (): void => {
+  const renderFrame = (timestamp: number): void => {
     frameRequested = false;
+    timer.update(timestamp);
+    const delta = Math.min(timer.getDelta(), 0.1);
+    for (const animate of animators) animate(timer.getElapsed(), delta);
     const stillMoving = controls.update();
-    renderer.render(scene, camera);
-    if (stillMoving) requestRenderFrame();
+    renderer.info.reset();
+    composer.render(delta);
+    if (stillMoving || isAnimated) requestRenderFrame();
   };
   const requestRenderFrame = (): void => {
     if (frameRequested) return;
@@ -147,11 +203,14 @@ function startApp(): void {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+    composer.setSize(window.innerWidth, window.innerHeight);
+    bloom.resolution.set(window.innerWidth, window.innerHeight);
     requestRenderFrame();
   });
 
-  renderer.render(scene, camera);
+  composer.render(0);
   recordTiming('first frame');
+  requestRenderFrame();
   console.info(timings.join(' · '));
   const buildMs = Math.round(performance.now() - startTime);
   const stats = document.getElementById('stats');
@@ -166,7 +225,7 @@ function startApp(): void {
       const gl = renderer.getContext();
       const begin = performance.now();
       const pixel = new Uint8Array(4);
-      for (let i = 0; i < frames; i++) renderer.render(scene, camera);
+      for (let i = 0; i < frames; i++) composer.render(1 / 60);
       gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // blocks until the GPU is done
       return (performance.now() - begin) / frames;
     },
