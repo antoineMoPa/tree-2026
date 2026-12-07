@@ -1,5 +1,7 @@
 # Christmas tree (three.js)
 
+Live: https://antoinemopa.github.io/tree-2026/
+
 - `npm run dev`: dev server. `npm run build`: writes `dist/christmas-tree.html`, one self-contained file that opens from disk.
 - Quality: `?q=low|medium|high` (medium = 343k needles).
 
