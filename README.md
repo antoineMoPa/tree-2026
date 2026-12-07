@@ -1,5 +1,9 @@
 # Christmas tree (three.js)
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="Decorated Christmas tree in a room corner, with a train, houses and gifts on foam snow" width="600">
+</p>
+
 Live: https://antoinemopa.github.io/tree-2026/
 
 - `npm run dev`: dev server. `npm run build`: writes `dist/christmas-tree.html`, one self-contained file that opens from disk.
