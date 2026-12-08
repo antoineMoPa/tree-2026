@@ -1,0 +1,68 @@
+.greeting-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(760px, 88vw);
+  padding: 28px 36px;
+  text-align: center;
+  color: #f6ead6;
+  /* Soft dark halo behind the text so it reads over the lit tree. */
+  background: radial-gradient(ellipse at center, rgba(8, 6, 10, 0.55) 0%, rgba(8, 6, 10, 0.3) 55%, rgba(8, 6, 10, 0) 75%);
+  text-shadow: 0 1px 14px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transition: opacity 1.2s ease 0.4s;
+  pointer-events: none;
+}
+.greeting-card.visible { opacity: 1; }
+.greeting-title {
+  margin: 0 0 0.35em;
+  font: 700 clamp(48px, 7.5vw, 108px) / 1.02 'Mountains of Christmas', cursive;
+  color: #ffd27a;
+  /* Snow cap first, then the glow, so the snow doesn't also settle on the glow halo. */
+  text-shadow: none;
+  filter: url(#snow-cap) drop-shadow(0 0 14px rgba(255, 180, 90, 0.45)) drop-shadow(0 3px 8px rgba(0, 0, 0, 0.7));
+}
+.greeting-message {
+  margin: 0;
+  font: 400 clamp(19px, 1.9vw, 27px) / 1.55 'Lora', Georgia, serif;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.greeting-builder {
+  position: fixed;
+  right: 16px;
+  top: 16px;
+  width: min(320px, calc(100vw - 32px));
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(18, 14, 12, 0.82);
+  backdrop-filter: blur(6px);
+  color: #e9dcc6;
+  font: 13px/1.4 'Lora', Georgia, serif;
+  z-index: 2;
+}
+.greeting-builder label { display: grid; gap: 4px; }
+.greeting-builder input,
+.greeting-builder textarea {
+  font: 14px/1.4 'Lora', Georgia, serif;
+  color: #f6ead6;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 210, 122, 0.3);
+  border-radius: 6px;
+  padding: 7px 9px;
+  resize: vertical;
+}
+.greeting-builder button {
+  font: 600 14px 'Lora', Georgia, serif;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #b3122e;
+  color: #fff;
+  cursor: pointer;
+}
+.greeting-builder output { min-height: 1.2em; font-size: 12px; overflow-wrap: anywhere; color: #ffd27a; }

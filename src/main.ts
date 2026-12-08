@@ -13,6 +13,7 @@ import {
   Timer,
   HalfFloatType,
   Vector2,
+  Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
@@ -26,6 +27,13 @@ import { buildTreeLightString } from './decorations/buildTreeLightString';
 import { buildUnderTreeVillage } from './decorations/buildUnderTreeVillage';
 import { hangDecorationsOnTree } from './decorations/hangDecorationsOnTree';
 import { hangCarouselOrnament } from './decorations/hangCarouselOrnament';
+import '@fontsource/mountains-of-christmas/latin-700.css';
+import '@fontsource/lora/latin-400.css';
+import './greeting/greeting.css';
+import { readGreetingFromUrl } from './greeting/encodeGreeting';
+import { mountGreetingBuilder } from './greeting/mountGreetingBuilder';
+import { showGreetingCard } from './greeting/showGreetingCard';
+import { buildFallingSnow } from './effects/buildFallingSnow';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -172,6 +180,13 @@ function startApp(): void {
     const village = buildUnderTreeVillage(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
     scene.add(village.group);
     animators.push((time) => lightString.animate(time), village.animate);
+    // Snow drifts through the part of the room in front of the corner.
+    const fallingSnow = buildFallingSnow({
+      min: new Vector3(DEFAULT_ROOM_LAYOUT.leftWallX + 0.05, 0, DEFAULT_ROOM_LAYOUT.backWallZ + 0.05),
+      max: new Vector3(2.6, DEFAULT_ROOM_LAYOUT.wallHeight - 0.1, 2.6),
+    });
+    scene.add(fallingSnow.points);
+    animators.push(fallingSnow.animate);
     recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
   }
   // Static scene: shadow maps render once, after everything that casts is in place.
@@ -217,6 +232,7 @@ function startApp(): void {
   const info = renderer.info.render;
   console.info(`${quality} · ${needleCount.toLocaleString()} needles · ${(info.triangles / 1e6).toFixed(2)}M tris · ${info.calls} draws · built in ${buildMs} ms`);
   hideLoadingSpinner();
+  showGreetingOrBuilder();
   Object.assign(window, {
     treeReady: true,
     /** Debug: average GPU+CPU time of one full frame, in ms. */
@@ -229,6 +245,16 @@ function startApp(): void {
       return (performance.now() - begin) / frames;
     },
   });
+}
+
+/** `?builder` opens the message editor; `?m=…` shows a friend's personal greeting. */
+function showGreetingOrBuilder(): void {
+  if (new URLSearchParams(location.search).has('builder')) {
+    mountGreetingBuilder();
+    return;
+  }
+  const greeting = readGreetingFromUrl();
+  if (greeting) showGreetingCard(greeting);
 }
 
 function hideLoadingSpinner(): void {

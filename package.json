@@ -8,6 +8,8 @@
     "shot": "node scripts/screenshot.mjs"
   },
   "dependencies": {
+    "@fontsource/lora": "^5.3.1",
+    "@fontsource/mountains-of-christmas": "^5.3.1",
     "three": "^0.187.0"
   },
   "devDependencies": {
