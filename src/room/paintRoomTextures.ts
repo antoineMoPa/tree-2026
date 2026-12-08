@@ -56,11 +56,12 @@ export function paintFloorTextures(): FloorTextures {
       const gap = Math.min(gapX, gapY);
       const edge = gap < 1.5 ? 0.25 : gap < 4 ? 0.75 : 1;
 
-      const shade = (0.74 + tone * 0.09 - figure * 0.4) * edge;
+      const shade = (0.86 + tone * 0.07 - figure * 0.3) * edge;
       const index = (y * width + x) * 4;
-      colorImage.data[index] = Math.max(0, Math.min(255, 150 * shade));
-      colorImage.data[index + 1] = Math.max(0, Math.min(255, 108 * shade));
-      colorImage.data[index + 2] = Math.max(0, Math.min(255, 72 * shade));
+      // Light natural oak.
+      colorImage.data[index] = Math.max(0, Math.min(255, 222 * shade));
+      colorImage.data[index + 1] = Math.max(0, Math.min(255, 178 * shade));
+      colorImage.data[index + 2] = Math.max(0, Math.min(255, 128 * shade));
       colorImage.data[index + 3] = 255;
 
       const roughness = 0.5 + figure * 0.35 + (edge < 1 ? 0.3 : 0);

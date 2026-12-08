@@ -7,7 +7,6 @@ page.on('console', (m) => console.log('[console]', m.type(), m.text()));
 page.on('pageerror', (e) => console.log('[pageerror]', e.message));
 await page.goto(url);
 await page.waitForFunction(() => window.treeReady === true, null, { timeout: 120000 });
-console.log(await page.textContent('#stats'));
 console.log('frame ms', await page.evaluate(() => window.measureFrameMs(30)));
 
 if (azimuth !== undefined) {

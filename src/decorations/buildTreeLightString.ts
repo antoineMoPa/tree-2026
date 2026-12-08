@@ -112,13 +112,18 @@ export function buildTreeLightString(skeleton: TreeSkeleton): TreeLightString {
   const lightHeights = [0.65, 1.05, 1.45, 1.8];
   lightHeights.forEach((y, i) => {
     const color = palette[(i * 2) % palette.length]!.clone().lerp(new THREE.Color('#ffb35c'), 0.6);
-    const light = new THREE.PointLight(color, 0.05, 0.9, 2);
+    const light = new THREE.PointLight(color, 0.16, 1.8, 2);
     const angle = Math.PI / 4 + (i % 2 === 0 ? -0.5 : 0.5);
     const radius = computeConeRadiusAt(skeleton.shape, y) * 0.75;
     light.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
     group.add(light);
     fillLights.push(light);
   });
+  // At night the tree is the room's main light: one warm glow spills onto the floor, gifts and village.
+  const spill = new THREE.PointLight('#ffb35c', 0.32, 3, 2);
+  spill.position.set(0.45, 0.7, 0.45);
+  group.add(spill);
+  fillLights.push(spill);
 
   const current = new THREE.Color();
   return {

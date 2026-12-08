@@ -44,7 +44,7 @@ function createRenderer(): WebGLRenderer {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.95;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   // The scene is static: render the shadow maps once, not every frame.
@@ -54,10 +54,11 @@ function createRenderer(): WebGLRenderer {
 }
 
 function addLights(scene: Scene): void {
-  scene.add(new HemisphereLight(new Color('#ffe6c7'), new Color('#3b2a1c'), 0.3));
+  // Night: a faint cool ambient, the tree's own lights do the rest.
+  scene.add(new HemisphereLight(new Color('#33405e'), new Color('#120c08'), 0.14));
 
-  // Warm key light from the front-right ceiling; throws the tree's shadow on the corner.
-  const key = new SpotLight(new Color('#ffcf9a'), 120, 0, 0.6, 0.85, 2);
+  // Dim warm lamp from the front-right; still throws the tree's shadow on the corner.
+  const key = new SpotLight(new Color('#ffb070'), 10, 0, 0.6, 0.85, 2);
   key.position.set(2.9, 3.3, 1.9);
   key.target.position.set(-0.3, 0.95, -0.3);
   key.castShadow = true;
@@ -69,13 +70,13 @@ function addLights(scene: Scene): void {
   key.shadow.radius = 4;
   scene.add(key, key.target);
 
-  // Cool window-like fill from the left, no shadows.
-  const fill = new DirectionalLight(new Color('#a9bcd6'), 0.55);
+  // Moonlight through an unseen window on the left, no shadows.
+  const fill = new DirectionalLight(new Color('#7d93c4'), 0.16);
   fill.position.set(-1, 2.2, 3);
   scene.add(fill);
 
   // Soft rim from behind-right to separate the silhouette from the wall.
-  const rim = new DirectionalLight(new Color('#ffe2bd'), 0.6);
+  const rim = new DirectionalLight(new Color('#ffe2bd'), 0.12);
   rim.position.set(3, 2.5, -0.4);
   scene.add(rim);
 }
@@ -108,7 +109,7 @@ function createComposer(renderer: WebGLRenderer, scene: Scene, camera: Perspecti
   const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.4, 0.3, 1.6);
+  const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.5, 0.35, 1.0);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   return { composer, bloom };
@@ -119,11 +120,11 @@ function startApp(): void {
   const quality = readQualityFromUrl();
   const renderer = createRenderer();
   const scene = new Scene();
-  scene.background = new Color('#14100c');
+  scene.background = new Color('#07060a');
 
   const pmrem = new PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.16;
+  scene.environmentIntensity = 0.05;
   pmrem.dispose();
 
   const camera = new PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 40);
@@ -213,11 +214,9 @@ function startApp(): void {
   requestRenderFrame();
   console.info(timings.join(' · '));
   const buildMs = Math.round(performance.now() - startTime);
-  const stats = document.getElementById('stats');
-  if (stats) {
-    const info = renderer.info.render;
-    stats.textContent = `${quality} · ${needleCount.toLocaleString()} needles · ${(info.triangles / 1e6).toFixed(2)}M tris · ${info.calls} draws · built in ${buildMs} ms · ?q=low|medium|high`;
-  }
+  const info = renderer.info.render;
+  console.info(`${quality} · ${needleCount.toLocaleString()} needles · ${(info.triangles / 1e6).toFixed(2)}M tris · ${info.calls} draws · built in ${buildMs} ms`);
+  hideLoadingSpinner();
   Object.assign(window, {
     treeReady: true,
     /** Debug: average GPU+CPU time of one full frame, in ms. */
@@ -232,4 +231,12 @@ function startApp(): void {
   });
 }
 
-startApp();
+function hideLoadingSpinner(): void {
+  const spinner = document.getElementById('loader');
+  if (!spinner) return;
+  spinner.classList.add('done');
+  spinner.addEventListener('transitionend', () => spinner.remove(), { once: true });
+}
+
+// Let the browser paint the spinner before the (synchronous) scene build blocks the main thread.
+requestAnimationFrame(() => setTimeout(startApp, 0));

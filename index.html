@@ -5,13 +5,22 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Christmas Tree</title>
   <style>
-    html, body { margin: 0; height: 100%; background: #1a1410; overflow: hidden; }
+    html, body { margin: 0; height: 100%; background: #07060a; overflow: hidden; }
     canvas { display: block; }
-    #stats { position: fixed; left: 10px; bottom: 10px; font: 11px/1.4 ui-monospace, monospace; color: #c9b9a3; opacity: .6; pointer-events: none; }
+    /* Centered spinner while the scene builds. Transform animations keep running on the compositor
+       even while the build blocks the main thread. */
+    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: #07060a; z-index: 1; transition: opacity .6s ease; }
+    #loader.done { opacity: 0; pointer-events: none; }
+    #loader::after {
+      content: ''; width: 36px; height: 36px; border-radius: 50%;
+      border: 3px solid rgba(255, 196, 120, .18); border-top-color: #ffc478;
+      animation: spin .9s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
   </style>
 </head>
 <body>
-  <div id="stats"></div>
+  <div id="loader"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
