@@ -1,4 +1,6 @@
 import type { Greeting } from './encodeGreeting';
+import { paintMaterialText, type TextMaterial } from './paintMaterialText';
+import { SCENE_LIGHTING_EVENT } from './sceneLightingForText';
 
 /** The card over the scene: festive title + message. Text only via textContent (links are user input). */
 export interface GreetingCard {
@@ -31,6 +33,14 @@ function addSnowCapFilterOnce(): void {
   document.body.insertAdjacentHTML('beforeend', SNOW_CAP_FILTER);
 }
 
+/** Wait for the bundled fonts, so the canvas paints in Mountains of Christmas and Lora, not a fallback. */
+async function loadGreetingFonts(): Promise<void> {
+  await Promise.all([
+    document.fonts.load('700 64px "Mountains of Christmas"'),
+    document.fonts.load('700 20px "Lora"'),
+  ]).catch(() => undefined);
+}
+
 export function showGreetingCard(initial: Greeting): GreetingCard {
   addSnowCapFilterOnce();
   const card = document.createElement('section');
@@ -42,13 +52,47 @@ export function showGreetingCard(initial: Greeting): GreetingCard {
   card.append(title, message);
   document.body.appendChild(card);
 
+  let current = initial;
+  let fontsReady = false;
+  const paintBlock = (element: HTMLElement, text: string, material: TextMaterial): void => {
+    // Screen-reader text, kept in the DOM; the canvas shows it.
+    let label = element.querySelector<HTMLSpanElement>('span.material-text-label');
+    if (!label) {
+      label = document.createElement('span');
+      label.className = 'material-text-label';
+      element.prepend(label);
+    }
+    label.textContent = text;
+    if (fontsReady) element.classList.toggle('material-painted', paintMaterialText(element, text, material));
+  };
+  const paint = (): void => {
+    // Twice: the second pass only re-runs the shader (fields are cached), with each block's final
+    // position once both have their height, so reflections line up with the scene behind them.
+    for (let pass = 0; pass < 2; pass++) {
+      paintBlock(title, current.title, 'gold');
+      paintBlock(message, current.message, 'wood');
+    }
+  };
   const update = (greeting: Greeting): void => {
-    title.textContent = greeting.title;
-    message.textContent = greeting.message;
+    current = greeting;
     card.hidden = !greeting.title.trim() && !greeting.message.trim();
+    paint();
   };
   update(initial);
-  // Fade in once the scene is up.
-  requestAnimationFrame(() => card.classList.add('visible'));
+  void loadGreetingFonts().then(() => {
+    fontsReady = true;
+    paint();
+    // Fade in once the scene is up and the letters are shaded.
+    card.classList.add('visible');
+  });
+  // Re-light when the scene snapshot changes (first frame, camera settled).
+  window.addEventListener(SCENE_LIGHTING_EVENT, () => {
+    if (fontsReady) paint();
+  });
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(paint, 150);
+  });
   return { update };
 }

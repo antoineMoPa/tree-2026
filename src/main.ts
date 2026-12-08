@@ -29,10 +29,12 @@ import { hangDecorationsOnTree } from './decorations/hangDecorationsOnTree';
 import { hangCarouselOrnament } from './decorations/hangCarouselOrnament';
 import '@fontsource/mountains-of-christmas/latin-700.css';
 import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-700.css';
 import './greeting/greeting.css';
 import { readGreetingFromUrl } from './greeting/encodeGreeting';
 import { mountGreetingBuilder } from './greeting/mountGreetingBuilder';
 import { showGreetingCard } from './greeting/showGreetingCard';
+import { updateSceneLightingForText } from './greeting/sceneLightingForText';
 import { buildFallingSnow } from './effects/buildFallingSnow';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
@@ -40,11 +42,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 
 type QualityLevel = keyof typeof NEEDLE_DENSITY_PRESETS;
-
-function readQualityFromUrl(): QualityLevel {
-  const value = new URLSearchParams(location.search).get('q');
-  return value === 'low' || value === 'high' ? value : 'medium';
-}
+const QUALITY: QualityLevel = 'medium';
 
 function createRenderer(): WebGLRenderer {
   const renderer = new WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -107,10 +105,6 @@ function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; s
   return { tree, needleCount: needles.count, skeleton };
 }
 
-function readDecorationsEnabledFromUrl(): boolean {
-  return new URLSearchParams(location.search).get('decorations') !== 'off';
-}
-
 /** HDR render target with MSAA, then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
 function createComposer(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): { composer: EffectComposer; bloom: UnrealBloomPass } {
   const size = renderer.getDrawingBufferSize(new Vector2());
@@ -125,7 +119,7 @@ function createComposer(renderer: WebGLRenderer, scene: Scene, camera: Perspecti
 
 function startApp(): void {
   const startTime = performance.now();
-  const quality = readQualityFromUrl();
+  const quality = QUALITY;
   const renderer = createRenderer();
   const scene = new Scene();
   scene.background = new Color('#07060a');
@@ -136,16 +130,13 @@ function startApp(): void {
   pmrem.dispose();
 
   const camera = new PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 40);
-  const isVillageView = new URLSearchParams(location.search).get('view') === 'village';
-  if (isVillageView) camera.position.set(1.5, 0.35, 1.5);
-  else camera.position.set(3.0, 1.3, 3.7);
+  camera.position.set(3.0, 1.3, 3.7);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  if (isVillageView) controls.target.set(0.2, 0.08, 0.2);
-  else controls.target.set(0.05, 1.12, 0.05);
+  controls.target.set(0.05, 1.12, 0.05);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.minDistance = isVillageView ? 0.3 : 1.0;
+  controls.minDistance = 1.0;
   controls.maxDistance = 6.5;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = 1.62;
@@ -169,52 +160,75 @@ function startApp(): void {
   scene.add(tree);
 
   const animators: Array<(time: number, delta: number) => void> = [];
-  if (readDecorationsEnabledFromUrl()) {
-    const carousel = hangCarouselOrnament(skeleton);
-    // Keep the carousel's whole drop (hook to base, ~14 cm) clear of other ornaments.
-    const carouselClearance = [0, 0.07, 0.14].map((drop) => carousel.hangPoint.clone().setY(carousel.hangPoint.y - drop));
-    const decorations = hangDecorationsOnTree(skeleton, carouselClearance);
-    const lightString = buildTreeLightString(skeleton);
-    tree.add(decorations.group, lightString.group, carousel.group);
-    animators.push(carousel.animate);
-    const village = buildUnderTreeVillage(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
-    scene.add(village.group);
-    animators.push((time) => lightString.animate(time), village.animate);
-    // Snow drifts through the part of the room in front of the corner.
-    const fallingSnow = buildFallingSnow({
-      min: new Vector3(DEFAULT_ROOM_LAYOUT.leftWallX + 0.05, 0, DEFAULT_ROOM_LAYOUT.backWallZ + 0.05),
-      max: new Vector3(2.6, DEFAULT_ROOM_LAYOUT.wallHeight - 0.1, 2.6),
-    });
-    scene.add(fallingSnow.points);
-    animators.push(fallingSnow.animate);
-    recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
-  }
+  const carousel = hangCarouselOrnament(skeleton);
+  // Keep the carousel's whole drop (hook to base, ~14 cm) clear of other ornaments.
+  const carouselClearance = [0, 0.07, 0.14].map((drop) => carousel.hangPoint.clone().setY(carousel.hangPoint.y - drop));
+  const decorations = hangDecorationsOnTree(skeleton, carouselClearance);
+  const lightString = buildTreeLightString(skeleton);
+  tree.add(decorations.group, lightString.group, carousel.group);
+  animators.push(carousel.animate);
+  const village = buildUnderTreeVillage(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
+  scene.add(village.group);
+  animators.push((time) => lightString.animate(time), village.animate);
+  // Snow drifts through the part of the room in front of the corner.
+  const fallingSnow = buildFallingSnow({
+    min: new Vector3(DEFAULT_ROOM_LAYOUT.leftWallX + 0.05, 0, DEFAULT_ROOM_LAYOUT.backWallZ + 0.05),
+    max: new Vector3(2.6, DEFAULT_ROOM_LAYOUT.wallHeight - 0.1, 2.6),
+  });
+  scene.add(fallingSnow.points);
+  animators.push(fallingSnow.animate);
+  recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
   // Static scene: shadow maps render once, after everything that casts is in place.
   renderer.shadowMap.needsUpdate = true;
 
   const { composer, bloom } = createComposer(renderer, scene, camera);
   renderer.info.autoReset = false;
   const timer = new Timer();
-  const isAnimated = animators.length > 0;
+  // The greeting text reflects and is lit by the scene: snapshot the frame (right after a render,
+  // before the browser clears the drawing buffer) and where the tree's glow sits on screen.
+  const TREE_GLOW_CENTER = new Vector3(0.08, 1.15, 0.08);
+  let sceneCaptureRequested = false;
+  let sceneCaptureTimer = 0;
+  const captureSceneForTextLighting = (): void => {
+    const snapshot = document.createElement('canvas');
+    snapshot.width = Math.max(1, Math.round(window.innerWidth / 3));
+    snapshot.height = Math.max(1, Math.round(window.innerHeight / 3));
+    snapshot.getContext('2d')?.drawImage(renderer.domElement, 0, 0, snapshot.width, snapshot.height);
+    const glow = TREE_GLOW_CENTER.clone().project(camera);
+    updateSceneLightingForText({
+      snapshot,
+      lightScreen: { x: ((glow.x + 1) / 2) * window.innerWidth, y: ((1 - glow.y) / 2) * window.innerHeight },
+    });
+  };
+  const requestSceneCaptureWhenStill = (): void => {
+    clearTimeout(sceneCaptureTimer);
+    sceneCaptureTimer = window.setTimeout(() => {
+      sceneCaptureRequested = true;
+    }, 500);
+  };
 
-  // Animated scenes (train, twinkling bulbs) draw every frame; a bare tree only while the camera moves.
   let frameRequested = false;
   const renderFrame = (timestamp: number): void => {
     frameRequested = false;
     timer.update(timestamp);
     const delta = Math.min(timer.getDelta(), 0.1);
     for (const animate of animators) animate(timer.getElapsed(), delta);
-    const stillMoving = controls.update();
+    controls.update();
     renderer.info.reset();
     composer.render(delta);
-    if (stillMoving || isAnimated) requestRenderFrame();
+    if (sceneCaptureRequested) {
+      sceneCaptureRequested = false;
+      captureSceneForTextLighting();
+    }
+    // The train, bulbs and snow move: draw every frame.
+    requestRenderFrame();
   };
   const requestRenderFrame = (): void => {
     if (frameRequested) return;
     frameRequested = true;
     requestAnimationFrame(renderFrame);
   };
-  controls.addEventListener('change', requestRenderFrame);
+  controls.addEventListener('change', requestSceneCaptureWhenStill);
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -222,9 +236,11 @@ function startApp(): void {
     composer.setSize(window.innerWidth, window.innerHeight);
     bloom.resolution.set(window.innerWidth, window.innerHeight);
     requestRenderFrame();
+    requestSceneCaptureWhenStill();
   });
 
   composer.render(0);
+  captureSceneForTextLighting();
   recordTiming('first frame');
   requestRenderFrame();
   console.info(timings.join(' · '));

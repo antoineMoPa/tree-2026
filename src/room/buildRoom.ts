@@ -1,6 +1,9 @@
 import {
   BoxGeometry,
   BufferGeometry,
+  ExtrudeGeometry,
+  Path,
+  Shape,
   CanvasTexture,
   Color,
   Group,
@@ -66,13 +69,68 @@ function buildWallPlane(length: number, height: number): PlaneGeometry {
   return geometry;
 }
 
-/** Baseboard, chair rail, crown and boxed panel moldings along one wall (local x axis). */
-function buildTrimGeometry(length: number, wallHeight: number): BufferGeometry {
+/**
+ * Cuts a molding's corner end at 45°: the end that touched the corner line slants back by its depth,
+ * so two runs meet on the diagonal instead of overlapping (overlapping tops z-fight).
+ */
+function miterMoldingEnd(box: BufferGeometry, cornerX: number, side: -1 | 1): void {
+  const positions = box.getAttribute('position');
+  for (let i = 0; i < positions.count; i++) {
+    if (Math.abs(positions.getX(i) - cornerX) > 1e-6) continue;
+    positions.setX(i, cornerX - side * positions.getZ(i));
+  }
+  positions.needsUpdate = true;
+}
+
+/**
+ * One picture-frame molding, centred on the origin, back on z = 0: a rectangle with a rectangular
+ * hole, extruded with a small bevel. One outline means the corners are true miters, and the bevel
+ * gives the rounded molding profile.
+ */
+function buildPanelFrameGeometry(outerWidth: number, outerHeight: number, rail: number, depth: number): BufferGeometry {
+  const bevel = 0.004;
+  // The bevel grows the outline by `bevel` on every edge: draw it that much smaller.
+  const halfWidth = outerWidth / 2 - bevel;
+  const halfHeight = outerHeight / 2 - bevel;
+  const innerHalfWidth = outerWidth / 2 - rail + bevel;
+  const innerHalfHeight = outerHeight / 2 - rail + bevel;
+  const outline = new Shape();
+  outline.moveTo(-halfWidth, -halfHeight);
+  outline.lineTo(halfWidth, -halfHeight);
+  outline.lineTo(halfWidth, halfHeight);
+  outline.lineTo(-halfWidth, halfHeight);
+  outline.lineTo(-halfWidth, -halfHeight);
+  const hole = new Path();
+  hole.moveTo(-innerHalfWidth, -innerHalfHeight);
+  hole.lineTo(-innerHalfWidth, innerHalfHeight);
+  hole.lineTo(innerHalfWidth, innerHalfHeight);
+  hole.lineTo(innerHalfWidth, -innerHalfHeight);
+  hole.lineTo(-innerHalfWidth, -innerHalfHeight);
+  outline.holes.push(hole);
+  const geometry = new ExtrudeGeometry(outline, {
+    depth: depth - 2 * bevel,
+    bevelEnabled: true,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments: 3,
+  });
+  // Extrusion spans -bevel .. depth - bevel: set the back flat on the wall.
+  geometry.translate(0, 0, bevel);
+  return geometry;
+}
+
+/**
+ * Baseboard, chair rail, crown and boxed panel moldings along one wall (local x axis).
+ * `cornerSide`: which end of the wall (-1: local -x, 1: local +x) meets the room's inside corner.
+ */
+function buildTrimGeometry(length: number, wallHeight: number, cornerSide: -1 | 1): BufferGeometry {
   const parts: BufferGeometry[] = [];
+  const cornerX = (cornerSide * length) / 2;
   const addBox = (width: number, height: number, depth: number, x: number, y: number): void => {
     const box = new BoxGeometry(width, height, depth);
     box.translate(x, y, depth / 2);
-    parts.push(box);
+    if (width === length) miterMoldingEnd(box, cornerX, cornerSide);
+    parts.push(box.toNonIndexed());
   };
   // Baseboard with a small cap bead.
   addBox(length, BASEBOARD_HEIGHT, 0.018, 0, BASEBOARD_HEIGHT / 2);
@@ -93,24 +151,22 @@ function buildTrimGeometry(length: number, wallHeight: number): BufferGeometry {
   const panelHeight = top - bottom;
   const stile = 0.022;
   const depth = 0.012;
+  const frame = buildPanelFrameGeometry(panelWidth + stile, panelHeight + stile, stile, depth);
   for (let i = 0; i < panelCount; i++) {
     const centerX = -length / 2 + gutter + panelWidth / 2 + i * (panelWidth + gutter);
-    addBox(panelWidth, stile, depth, centerX, bottom);
-    addBox(panelWidth, stile, depth, centerX, top);
-    addBox(stile, panelHeight, depth, centerX - panelWidth / 2, bottom + panelHeight / 2);
-    addBox(stile, panelHeight, depth, centerX + panelWidth / 2, bottom + panelHeight / 2);
+    parts.push(frame.clone().translate(centerX, bottom + panelHeight / 2, 0));
   }
   const merged = mergeGeometries(parts);
   if (!merged) throw new Error('trim merge failed');
   return merged;
 }
 
-function buildWall(length: number, layout: RoomLayout, plaster: MeshStandardMaterial, trim: MeshStandardMaterial, wainscot: MeshStandardMaterial): Group {
+function buildWall(length: number, cornerSide: -1 | 1, layout: RoomLayout, plaster: MeshStandardMaterial, trim: MeshStandardMaterial, wainscot: MeshStandardMaterial): Group {
   const wall = new Group();
   const upper = new Mesh(buildWallPlane(length, layout.wallHeight - WAINSCOT_HEIGHT), plaster);
   upper.position.y = WAINSCOT_HEIGHT;
   const lower = new Mesh(buildWallPlane(length, WAINSCOT_HEIGHT), wainscot);
-  const trimMesh = new Mesh(buildTrimGeometry(length, layout.wallHeight), trim);
+  const trimMesh = new Mesh(buildTrimGeometry(length, layout.wallHeight, cornerSide), trim);
   for (const mesh of [upper, lower, trimMesh]) {
     mesh.receiveShadow = true;
     wall.add(mesh);
@@ -135,9 +191,10 @@ function buildWalls(layout: RoomLayout): Group {
   const trim = new MeshStandardMaterial({ color: new Color('#efe9dd'), roughness: 0.45 });
 
   const walls = new Group();
-  const back = buildWall(layout.width, layout, plaster, trim, wainscot);
+  // The back wall meets the corner at its local -x end; the left wall (turned +90°) at its local +x end.
+  const back = buildWall(layout.width, -1, layout, plaster, trim, wainscot);
   back.position.set(layout.leftWallX + layout.width / 2, 0, layout.backWallZ);
-  const left = buildWall(layout.depth, layout, plaster, trim, wainscot);
+  const left = buildWall(layout.depth, 1, layout, plaster, trim, wainscot);
   left.rotation.y = Math.PI / 2;
   left.position.set(layout.leftWallX, 0, layout.backWallZ + layout.depth / 2);
   walls.add(back, left);

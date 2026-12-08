@@ -25,9 +25,24 @@
 }
 .greeting-message {
   margin: 0;
-  font: 400 clamp(19px, 1.9vw, 27px) / 1.55 'Lora', Georgia, serif;
+  font: 700 clamp(19px, 1.9vw, 27px) / 1.55 'Lora', Georgia, serif;
   white-space: pre-line;
   overflow-wrap: anywhere;
+}
+
+.greeting-card canvas.material-text { display: block; margin: 0 auto; }
+/* Once the canvas shows the text, the DOM copy stays only for screen readers. */
+.material-painted .material-text-label {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+.greeting-title.material-painted { filter: none; }
+.greeting-title.material-painted canvas {
+  /* Snow cap first, then a warm glow and a contact shadow. */
+  filter: url(#snow-cap) drop-shadow(0 0 16px rgba(255, 190, 100, 0.35)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
+}
+.greeting-message.material-painted canvas {
+  /* Dark wood on a night scene: a soft cream halo lifts it off the background. */
+  filter: drop-shadow(0 0 1px rgba(255, 238, 210, 0.95)) drop-shadow(0 0 1px rgba(255, 238, 210, 0.8)) drop-shadow(0 0 12px rgba(255, 214, 160, 0.45));
 }
 
 .greeting-builder {

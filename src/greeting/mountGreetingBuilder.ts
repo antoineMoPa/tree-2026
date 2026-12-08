@@ -26,8 +26,11 @@ export function mountGreetingBuilder(): void {
   messageInput.value = greeting.message;
 
   const readForm = (): Greeting => ({ title: titleInput.value, message: messageInput.value });
+  // Re-shading runs a distance transform: wait for a pause in typing.
+  let typingTimer = 0;
   panel.addEventListener('input', () => {
-    card.update(readForm());
+    clearTimeout(typingTimer);
+    typingTimer = window.setTimeout(() => card.update(readForm()), 120);
     status.textContent = '';
   });
   panel.addEventListener('submit', async (event) => {
