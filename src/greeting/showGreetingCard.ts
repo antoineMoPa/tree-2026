@@ -70,7 +70,7 @@ export function showGreetingCard(initial: Greeting): GreetingCard {
     // position once both have their height, so reflections line up with the scene behind them.
     for (let pass = 0; pass < 2; pass++) {
       paintBlock(title, current.title, 'gold');
-      paintBlock(message, current.message, 'wood');
+      paintBlock(message, current.message, 'gold');
     }
   };
   const update = (greeting: Greeting): void => {

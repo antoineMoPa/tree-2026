@@ -7,8 +7,6 @@
   padding: 28px 36px;
   text-align: center;
   color: #f6ead6;
-  /* Soft dark halo behind the text so it reads over the lit tree. */
-  background: radial-gradient(ellipse at center, rgba(8, 6, 10, 0.55) 0%, rgba(8, 6, 10, 0.3) 55%, rgba(8, 6, 10, 0) 75%);
   text-shadow: 0 1px 14px rgba(0, 0, 0, 0.75);
   opacity: 0;
   transition: opacity 1.2s ease 0.4s;
@@ -41,8 +39,8 @@
   filter: url(#snow-cap) drop-shadow(0 0 16px rgba(255, 190, 100, 0.35)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
 }
 .greeting-message.material-painted canvas {
-  /* Dark wood on a night scene: a soft cream halo lifts it off the background. */
-  filter: drop-shadow(0 0 1px rgba(255, 238, 210, 0.95)) drop-shadow(0 0 1px rgba(255, 238, 210, 0.8)) drop-shadow(0 0 12px rgba(255, 214, 160, 0.45));
+  /* Gold like the title (no snow): a warm glow and a contact shadow. */
+  filter: drop-shadow(0 0 8px rgba(255, 190, 100, 0.3)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8));
 }
 
 .greeting-builder {

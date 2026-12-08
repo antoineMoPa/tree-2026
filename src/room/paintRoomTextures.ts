@@ -1,5 +1,5 @@
 import { CanvasTexture, NoColorSpace, RepeatWrapping, SRGBColorSpace } from 'three';
-import { createCanvas, sampleFractalNoise, sampleValueNoise } from '../noise';
+import { createCanvas, sampleFractalNoise, sampleTileableFractalNoise, sampleTileableValueNoise, sampleValueNoise } from '../noise';
 import { createSeededRandom } from '../random';
 
 export interface FloorTextures {
@@ -103,8 +103,9 @@ export function paintPlasterTexture(): CanvasTexture {
   const image = context.createImageData(size, size);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const n = sampleFractalNoise(x / 64, y / 64, 5, 2);
-      const fine = sampleValueNoise(x / 2.5, y / 2.5, 8);
+      // The walls repeat this tile: both noises wrap at the tile's edge (8 and 200 lattice cells across).
+      const n = sampleTileableFractalNoise(x / 64, y / 64, 5, size / 64, 2);
+      const fine = sampleTileableValueNoise((x * 200) / size, (y * 200) / size, 200, 8);
       const value = 232 + (n - 0.5) * 26 + (fine - 0.5) * 6;
       const index = (y * size + x) * 4;
       image.data[index] = image.data[index + 1] = image.data[index + 2] = value;
