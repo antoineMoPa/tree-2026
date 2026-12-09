@@ -9,7 +9,7 @@
     canvas { display: block; }
     /* Centered spinner while the scene builds. Transform animations keep running on the compositor
        even while the build blocks the main thread. */
-    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: #07060a; z-index: 1; transition: opacity .6s ease; }
+    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: #07060a; z-index: 2; transition: opacity .6s ease; }
     #loader.done { opacity: 0; pointer-events: none; }
     #loader::after {
       content: ''; width: 36px; height: 36px; border-radius: 50%;
@@ -17,10 +17,23 @@
       animation: spin .9s linear infinite;
     }
     @keyframes spin { to { transform: rotate(360deg); } }
+    /* Subtle source link, bottom right. */
+    #repo-link {
+      position: fixed; right: 14px; bottom: 12px; z-index: 1;
+      display: flex; align-items: center; gap: 6px;
+      font: 12px/1 ui-sans-serif, system-ui, sans-serif; color: #f6ead6; text-decoration: none;
+      opacity: .35; transition: opacity .2s ease;
+    }
+    #repo-link:hover, #repo-link:focus-visible { opacity: .85; }
+    #repo-link svg { width: 15px; height: 15px; fill: currentColor; }
   </style>
 </head>
 <body>
   <div id="loader"></div>
+  <a id="repo-link" aria-label="Source on GitHub: antoineMoPa/tree-2026" href="https://github.com/antoineMoPa/tree-2026" target="_blank" rel="noopener">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    antoineMoPa/tree-2026
+  </a>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
