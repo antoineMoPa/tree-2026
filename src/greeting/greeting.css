@@ -39,8 +39,11 @@
   filter: url(#snow-cap) drop-shadow(0 0 16px rgba(255, 190, 100, 0.35)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.75));
 }
 .greeting-message.material-painted canvas {
-  /* Gold like the title (no snow): a warm glow and a contact shadow. */
-  filter: drop-shadow(0 0 8px rgba(255, 190, 100, 0.3)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.8));
+  /* Gold over a busy, lit tree: a faint contact shadow first, then a cream rim and a soft light
+     halo, so it reads on dim or low-contrast screens too. */
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.55)) drop-shadow(0 0 1px rgba(255, 244, 225, 0.95))
+    drop-shadow(0 0 2px rgba(255, 240, 215, 0.85)) drop-shadow(0 0 10px rgba(255, 234, 200, 0.6))
+    drop-shadow(0 0 22px rgba(255, 228, 185, 0.35));
 }
 
 .greeting-builder {
