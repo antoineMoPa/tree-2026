@@ -10,6 +10,10 @@ import { WARM_LIGHT } from './assets/materials';
 import { CENTIMETERS_TO_METERS } from './hangDecorationsOnTree';
 import { mergeStaticMeshesByMaterial } from './mergeStaticMeshesByMaterial';
 import { buildFoamSnowPatch, SNOW_PATCH_TOP } from './buildFoamSnowPatch';
+import { bakeSnowContactShadows, measureShadowFootprint, moveFootprintsToWorld, type ShadowFootprint } from './bakeSnowContactShadows';
+
+/** The glowing tree, the main light at night: baked shadows fall away from it (room meters). */
+const TREE_LIGHT_CENTER = new THREE.Vector3(0.08, 0, 0.08);
 
 /**
  * The village under the tree: a foam snow blanket, an O-scale train looping around the stand, and streetlamps.
@@ -56,7 +60,7 @@ const LAMP_PARAMS: LampParams = {
   seed: 9, style: 'victorian', height: 8, poleColor: '#1d2420', lightColor: WARM_LIGHT, intensity: 3, wreath: true, garland: false, snow: true,
 };
 
-function buildHouses(): { group: THREE.Group; animators: Array<(time: number) => void> } {
+function buildHouses(): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[] } {
   const kit = new PartKit();
   const houses = kit.root;
   const animators: Array<(time: number) => void> = [];
@@ -70,12 +74,13 @@ function buildHouses(): { group: THREE.Group; animators: Array<(time: number) =>
     const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false);
     if (built.animate) animators.push(built.animate);
   }
+  const footprints = [...houses.children].map((house) => measureShadowFootprint(house, houses));
   // Pane materials keep their identity through batching, so the fireplace flicker still works.
   mergeStaticMeshesByMaterial(houses);
-  return { group: houses, animators };
+  return { group: houses, animators, footprints };
 }
 
-function buildGifts(): THREE.Group {
+function buildGifts(): { group: THREE.Group; footprints: ShadowFootprint[] } {
   const kit = new PartKit();
   const gifts = kit.root;
   ribbonsAsset.build({ params: { ...ribbonsAsset.defaults }, rng: createSeededRng(Number(ribbonsAsset.defaults.seed)), kit, inGallery: true });
@@ -87,8 +92,9 @@ function buildGifts(): THREE.Group {
     gift.rotation.y = spot.turn;
     gift.scale.setScalar(GIFT_SCALE);
   });
+  const footprints = [...gifts.children].map((gift) => measureShadowFootprint(gift, gifts));
   mergeStaticMeshesByMaterial(gifts);
-  return gifts;
+  return { group: gifts, footprints };
 }
 
 function buildStreetlamps(): THREE.Group {
@@ -110,7 +116,8 @@ function buildStreetlamps(): THREE.Group {
 export function buildUnderTreeVillage(wallX: number, wallZ: number): UnderTreeVillage {
   const scene = new THREE.Group();
   scene.name = 'under-tree-village';
-  scene.add(buildFoamSnowPatch(wallX, wallZ));
+  const snow = buildFoamSnowPatch(wallX, wallZ);
+  scene.add(snow);
 
   const village = new THREE.Group();
   scene.add(village);
@@ -137,7 +144,13 @@ export function buildUnderTreeVillage(wallX: number, wallZ: number): UnderTreeVi
   const backCurveStart = 2 * TRACK_STRAIGHT_CM + Math.PI * TRACK_RADIUS_CM;
   village.add(buildTrainTunnelHill(trackPath, { start: backCurveStart - 8, end: trackPath.length + 8 }));
   const houses = buildHouses();
-  village.add(trainKit.root, buildStreetlamps(), houses.group, buildGifts());
+  const gifts = buildGifts();
+  village.add(trainKit.root, buildStreetlamps(), houses.group, gifts.group);
+  scene.updateMatrixWorld(true);
+  bakeSnowContactShadows(snow, [
+    ...moveFootprintsToWorld(houses.footprints, houses.group),
+    ...moveFootprintsToWorld(gifts.footprints, gifts.group),
+  ], TREE_LIGHT_CENTER);
 
   return {
     group: scene,

@@ -52,22 +52,53 @@ function addTrack(kit: PartKit, root: THREE.Object3D, path: TrackPath) {
       new THREE.MeshStandardMaterial({ color: '#9a9ea4', roughness: 0.35, metalness: 1, side: THREE.DoubleSide }), { name: 'rail' });
   }
   steel.dispose();
-  // Ties: one instanced mesh, wood grain baked from a high tie into a shared texture is overkill: plain + per-instance tint.
+  root.add(buildTiesAsTopQuads(path));
+}
+
+/**
+ * Ties as flat quads (one per tie, 2 triangles) under the rail feet, merged into one mesh:
+ * from the room's viewing height only their tops show, so boxes would waste 5/6 of their faces.
+ */
+function buildTiesAsTopQuads(path: TrackPath): THREE.Mesh {
+  const TIE_LENGTH = GAUGE + 1.6, TIE_WIDTH = 0.6, TIE_TOP = 0.34;
   const tieCount = Math.floor(path.length / 1.3);
-  const ties = new THREE.InstancedMesh(new THREE.BoxGeometry(GAUGE + 1.6, 0.35, 0.6), createSurfaceMaterial('#4a3424', 0.9), tieCount);
-  ties.name = 'ties';
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion();
+  const positions = new Float32Array(tieCount * 12);
+  const colors = new Float32Array(tieCount * 12);
+  const indices: number[] = [];
+  const center = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3();
+  const along = new THREE.Vector3(), across = new THREE.Vector3();
   const color = new THREE.Color();
   for (let i = 0; i < tieCount; i++) {
     const s = (i / tieCount) * path.length;
-    path.pointAt(s - 0.3, a); path.pointAt(s + 0.3, b);
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-(b.z - a.z), b.x - a.x));
-    m.compose(path.pointAt(s, new THREE.Vector3()).setY(0.175), q, new THREE.Vector3(1, 1, 1));
-    ties.setMatrixAt(i, m);
-    ties.setColorAt(i, color.setHSL(0.07, 0.35, 0.18 + Math.sin(i * 12.9898) * 0.03));
+    path.pointAt(s, center); path.pointAt(s - 0.3, a); path.pointAt(s + 0.3, b);
+    along.subVectors(b, a).setY(0).normalize().multiplyScalar(TIE_WIDTH / 2);
+    across.set(-along.z, 0, along.x).normalize().multiplyScalar(TIE_LENGTH / 2);
+    const corners = [
+      center.clone().sub(along).sub(across), center.clone().add(along).sub(across),
+      center.clone().add(along).add(across), center.clone().sub(along).add(across),
+    ];
+    // Weathered, slightly uneven wood: each tie gets its own shade.
+    color.setHSL(0.075, 0.32, 0.3 + Math.sin(i * 12.9898) * 0.05);
+    corners.forEach((corner, k) => {
+      positions.set([corner.x, TIE_TOP, corner.z], (i * 4 + k) * 3);
+      colors.set([color.r, color.g, color.b], (i * 4 + k) * 3);
+    });
+    const base = i * 4;
+    // Wound so the face points up whichever way the path turns.
+    const upward = across.clone().cross(along).y < 0;
+    if (upward) indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    else indices.push(base, base + 2, base + 1, base, base + 3, base + 2);
   }
-  ties.castShadow = ties.receiveShadow = true;
-  root.add(ties);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const ties = new THREE.Mesh(geometry, createSurfaceMaterial('#ffffff', 0.92, 0, { vertexColors: true }));
+  ties.name = 'ties';
+  ties.castShadow = false;
+  ties.receiveShadow = true;
+  return ties;
 }
 
 function addWheels(kit: PartKit, car: THREE.Object3D, xs: number[], radius: number, wheelMat: THREE.Material, spokes: boolean) {
