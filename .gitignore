@@ -3,3 +3,6 @@ dist/
 *.png
 .DS_Store
 !docs/*.png
+
+# A global gitignore drops `core` (core dumps); this folder is source.
+!src/fireplace/core/
