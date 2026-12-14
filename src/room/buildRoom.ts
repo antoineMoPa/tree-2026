@@ -69,15 +69,27 @@ function buildWallPlane(length: number, height: number): PlaneGeometry {
   return geometry;
 }
 
+/** How a wall's end meets the next wall: an inside corner (room corner), an outside corner (chimney breast), or nothing. */
+export type CornerKind = 'inside' | 'outside' | 'none';
+
+/** Corners at the wall's local -x (start) and +x (end) ends. */
+export interface WallCorners {
+  start: CornerKind;
+  end: CornerKind;
+}
+
 /**
- * Cuts a molding's corner end at 45°: the end that touched the corner line slants back by its depth,
- * so two runs meet on the diagonal instead of overlapping (overlapping tops z-fight).
+ * Cuts a molding's corner end at 45° so two runs meet on the diagonal instead of overlapping
+ * (overlapping tops z-fight). Inside corners slant back by the molding's depth; outside corners
+ * reach forward by it, around the corner.
  */
-function miterMoldingEnd(box: BufferGeometry, cornerX: number, side: -1 | 1): void {
+function miterMoldingEnd(box: BufferGeometry, cornerX: number, side: -1 | 1, kind: CornerKind): void {
+  if (kind === 'none') return;
+  const direction = kind === 'inside' ? -1 : 1;
   const positions = box.getAttribute('position');
   for (let i = 0; i < positions.count; i++) {
     if (Math.abs(positions.getX(i) - cornerX) > 1e-6) continue;
-    positions.setX(i, cornerX - side * positions.getZ(i));
+    positions.setX(i, cornerX + direction * side * positions.getZ(i));
   }
   positions.needsUpdate = true;
 }
@@ -119,30 +131,45 @@ function buildPanelFrameGeometry(outerWidth: number, outerHeight: number, rail: 
   return geometry;
 }
 
-/**
- * Baseboard, chair rail, crown and boxed panel moldings along one wall (local x axis).
- * `cornerSide`: which end of the wall (-1: local -x, 1: local +x) meets the room's inside corner.
- */
-function buildTrimGeometry(length: number, wallHeight: number, cornerSide: -1 | 1): BufferGeometry {
+/** Which moldings a wall carries. A chimney breast's front has no wainscot: no chair rail, no panels. */
+export interface WallTrimOptions {
+  wainscot: boolean;
+}
+
+/** Baseboard, chair rail, crown and boxed panel moldings along one wall (local x axis). */
+export function buildTrimGeometry(length: number, wallHeight: number, corners: WallCorners, options: WallTrimOptions): BufferGeometry {
   const parts: BufferGeometry[] = [];
-  const cornerX = (cornerSide * length) / 2;
-  const addBox = (width: number, height: number, depth: number, x: number, y: number): void => {
+  const addBox = (width: number, height: number, depth: number, x: number, y: number, wrapsOutsideCorners = true): void => {
     const box = new BoxGeometry(width, height, depth);
     box.translate(x, y, depth / 2);
-    if (width === length) miterMoldingEnd(box, cornerX, cornerSide);
+    if (width === length) {
+      // A molding the next wall lacks stops square at an outside corner.
+      const cornerKind = (kind: CornerKind): CornerKind => (kind === 'outside' && !wrapsOutsideCorners ? 'none' : kind);
+      miterMoldingEnd(box, -length / 2, -1, cornerKind(corners.start));
+      miterMoldingEnd(box, length / 2, 1, cornerKind(corners.end));
+    }
     parts.push(box.toNonIndexed());
   };
   // Baseboard with a small cap bead.
   addBox(length, BASEBOARD_HEIGHT, 0.018, 0, BASEBOARD_HEIGHT / 2);
   addBox(length, 0.014, 0.024, 0, BASEBOARD_HEIGHT);
-  // Chair rail.
-  addBox(length, 0.05, 0.022, 0, WAINSCOT_HEIGHT);
-  addBox(length, 0.016, 0.03, 0, WAINSCOT_HEIGHT + 0.022);
   // Crown molding (stepped).
   addBox(length, 0.09, 0.03, 0, wallHeight - 0.045);
   addBox(length, 0.04, 0.06, 0, wallHeight - 0.11);
+  if (options.wainscot) {
+    // Chair rail: it only continues around an outside corner if the next wall has wainscot too.
+    addBox(length, 0.05, 0.022, 0, WAINSCOT_HEIGHT, false);
+    addBox(length, 0.016, 0.03, 0, WAINSCOT_HEIGHT + 0.022, false);
+    parts.push(...buildPanelFrames(length));
+  }
+  const merged = mergeGeometries(parts);
+  if (!merged) throw new Error('trim merge failed');
+  return merged;
+}
 
-  // Raised panel frames between baseboard and chair rail.
+/** Raised panel frames between baseboard and chair rail. */
+function buildPanelFrames(length: number): BufferGeometry[] {
+  const parts: BufferGeometry[] = [];
   const panelCount = Math.max(1, Math.round(length / PANEL_TARGET_WIDTH));
   const gutter = 0.09;
   const panelWidth = (length - gutter * (panelCount + 1)) / panelCount;
@@ -156,17 +183,59 @@ function buildTrimGeometry(length: number, wallHeight: number, cornerSide: -1 | 
     const centerX = -length / 2 + gutter + panelWidth / 2 + i * (panelWidth + gutter);
     parts.push(frame.clone().translate(centerX, bottom + panelHeight / 2, 0));
   }
-  const merged = mergeGeometries(parts);
-  if (!merged) throw new Error('trim merge failed');
-  return merged;
+  return parts;
 }
 
-function buildWall(length: number, cornerSide: -1 | 1, layout: RoomLayout, plaster: MeshStandardMaterial, trim: MeshStandardMaterial, wainscot: MeshStandardMaterial): Group {
+export interface WallMaterials {
+  plaster: MeshStandardMaterial;
+  trim: MeshStandardMaterial;
+  wainscot: MeshStandardMaterial;
+}
+
+/** Plaster and wainscot texture tiles, in meters: the same grain on every wall, whatever its size. */
+const PLASTER_TILE_METERS = new Vector2(7 / 3, (3.1 - WAINSCOT_HEIGHT) / 1.5);
+const WAINSCOT_TILE_METERS = new Vector2(7 / 6, WAINSCOT_HEIGHT);
+let plasterTexture: CanvasTexture | null = null;
+
+/** Painted once; each wall clones it to set its own repeat. */
+function paintSharedPlasterTexture(): CanvasTexture {
+  plasterTexture ??= paintPlasterTexture();
+  return plasterTexture;
+}
+
+/** Wall materials whose textures tile at the room's scale on a surface of the given UV span, in meters. */
+export function createWallMaterials(uvSpan: { plaster: Vector2; wainscot: Vector2 }): WallMaterials {
+  const plasterMap = paintSharedPlasterTexture().clone();
+  plasterMap.repeat.set(uvSpan.plaster.x / PLASTER_TILE_METERS.x, uvSpan.plaster.y / PLASTER_TILE_METERS.y);
+  const plaster = new MeshStandardMaterial({
+    color: new Color('#c4b499'),
+    map: plasterMap,
+    bumpMap: plasterMap,
+    bumpScale: 0.6,
+    roughness: 0.93,
+  });
+  const wainscotMap = paintSharedPlasterTexture().clone();
+  wainscotMap.repeat.set(uvSpan.wainscot.x / WAINSCOT_TILE_METERS.x, uvSpan.wainscot.y / WAINSCOT_TILE_METERS.y);
+  const wainscot = new MeshStandardMaterial({ color: new Color('#e9e3d6'), map: wainscotMap, roughness: 0.55 });
+  const trim = new MeshStandardMaterial({ color: new Color('#efe9dd'), roughness: 0.45 });
+  return { plaster, trim, wainscot };
+}
+
+/** Materials for a plain rectangular wall of this length: textures stretch over its 0..1 UVs. */
+export function createWallMaterialsForLength(length: number, wallHeight: number): WallMaterials {
+  return createWallMaterials({
+    plaster: new Vector2(length, wallHeight - WAINSCOT_HEIGHT),
+    wainscot: new Vector2(length, WAINSCOT_HEIGHT),
+  });
+}
+
+/** Plaster above the chair rail, painted wainscot below it, and all the moldings. Local +z faces the room. */
+export function buildWall(length: number, corners: WallCorners, layout: RoomLayout, materials: WallMaterials): Group {
   const wall = new Group();
-  const upper = new Mesh(buildWallPlane(length, layout.wallHeight - WAINSCOT_HEIGHT), plaster);
+  const upper = new Mesh(buildWallPlane(length, layout.wallHeight - WAINSCOT_HEIGHT), materials.plaster);
   upper.position.y = WAINSCOT_HEIGHT;
-  const lower = new Mesh(buildWallPlane(length, WAINSCOT_HEIGHT), wainscot);
-  const trimMesh = new Mesh(buildTrimGeometry(length, layout.wallHeight, cornerSide), trim);
+  const lower = new Mesh(buildWallPlane(length, WAINSCOT_HEIGHT), materials.wainscot);
+  const trimMesh = new Mesh(buildTrimGeometry(length, layout.wallHeight, corners, { wainscot: true }), materials.trim);
   for (const mesh of [upper, lower, trimMesh]) {
     mesh.receiveShadow = true;
     wall.add(mesh);
@@ -176,25 +245,11 @@ function buildWall(length: number, cornerSide: -1 | 1, layout: RoomLayout, plast
 }
 
 function buildWalls(layout: RoomLayout): Group {
-  const plasterTexture = paintPlasterTexture();
-  plasterTexture.repeat.set(3, 1.5);
-  const plaster = new MeshStandardMaterial({
-    color: new Color('#c4b499'),
-    map: plasterTexture,
-    bumpMap: plasterTexture,
-    bumpScale: 0.6,
-    roughness: 0.93,
-  });
-  const wainscotTexture = plasterTexture.clone();
-  wainscotTexture.repeat.set(6, 1);
-  const wainscot = new MeshStandardMaterial({ color: new Color('#e9e3d6'), map: wainscotTexture, roughness: 0.55 });
-  const trim = new MeshStandardMaterial({ color: new Color('#efe9dd'), roughness: 0.45 });
-
   const walls = new Group();
   // The back wall meets the corner at its local -x end; the left wall (turned +90°) at its local +x end.
-  const back = buildWall(layout.width, -1, layout, plaster, trim, wainscot);
+  const back = buildWall(layout.width, { start: 'inside', end: 'none' }, layout, createWallMaterialsForLength(layout.width, layout.wallHeight));
   back.position.set(layout.leftWallX + layout.width / 2, 0, layout.backWallZ);
-  const left = buildWall(layout.depth, 1, layout, plaster, trim, wainscot);
+  const left = buildWall(layout.depth, { start: 'none', end: 'inside' }, layout, createWallMaterialsForLength(layout.depth, layout.wallHeight));
   left.rotation.y = Math.PI / 2;
   left.position.set(layout.leftWallX, 0, layout.backWallZ + layout.depth / 2);
   walls.add(back, left);

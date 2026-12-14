@@ -36,6 +36,8 @@ import { mountGreetingBuilder } from './greeting/mountGreetingBuilder';
 import { showGreetingCard } from './greeting/showGreetingCard';
 import { updateSceneLightingForText } from './greeting/sceneLightingForText';
 import { buildFallingSnow } from './effects/buildFallingSnow';
+import { buildFireplace, FIREPLACE_CUTOUT } from './fireplace/buildFireplace';
+import { buildChimneyBreast } from './room/buildChimneyBreast';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -130,10 +132,10 @@ function startApp(): void {
   pmrem.dispose();
 
   const camera = new PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 40);
-  camera.position.set(3.0, 1.3, 3.7);
+  camera.position.set(2.4, 1.4, 5.2);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0.05, 1.12, 0.05);
+  controls.target.set(1.3, 1.05, -0.1);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minDistance = 1.0;
@@ -178,6 +180,15 @@ function startApp(): void {
   scene.add(fallingSnow.points);
   animators.push(fallingSnow.animate);
   recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
+  // Chimney breast on the back wall, right of the tree, clear of the snow patch.
+  const breast = { centerX: 2.6, width: 2.0, depth: FIREPLACE_CUTOUT.minimumBreastDepth, opening: FIREPLACE_CUTOUT.opening };
+  const fireplace = buildFireplace(renderer, {
+    frontCenter: new Vector3(breast.centerX, 0, DEFAULT_ROOM_LAYOUT.backWallZ + breast.depth),
+    rotationY: 0,
+  });
+  scene.add(buildChimneyBreast(DEFAULT_ROOM_LAYOUT, breast), fireplace.group);
+  animators.push(fireplace.animate);
+  recordTiming('fireplace');
   // Static scene: shadow maps render once, after everything that casts is in place.
   renderer.shadowMap.needsUpdate = true;
 
