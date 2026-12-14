@@ -31,19 +31,27 @@ function pickWallRelief(style: string): ReliefFn {
 
 interface WindowSpec { x: number; y: number; w: number; h: number; face: 'front' | 'back' | 'left' | 'right' }
 
-/** A framed window: lit pane, mullion cross, sill. Faces outward from a wall at local z = 0. */
+/** Frame bar width of every window (cm): an open window's clear opening is its size minus this. */
+const WINDOW_FRAME_BAR = 0.12;
+
+/**
+ * A framed window: lit pane, mullion cross, sill. Faces outward from a wall at local z = 0.
+ * An open window has no pane and no mullions: something else (a portal) fills the opening.
+ */
 function addWindow(kit: PartKit, parent: THREE.Object3D, w: number, h: number, frame: THREE.Material,
-  pane: THREE.Material, rng: Rng, shutters: THREE.Material | null) {
+  pane: THREE.Material, rng: Rng, shutters: THREE.Material | null, open = false) {
   const g = new THREE.Group();
   parent.add(g);
-  kit.addPart(g, createBoxFactory(w, h, 0.05), pane, { name: 'window_pane', position: [0, 0, 0.0], castShadow: false });
-  const t = 0.12, d = 0.16;
+  if (!open) kit.addPart(g, createBoxFactory(w, h, 0.05), pane, { name: 'window_pane', position: [0, 0, 0.0], castShadow: false });
+  const t = WINDOW_FRAME_BAR, d = 0.16;
   kit.addPart(g, createBoxFactory(w + t, t, d, createWoodGrainRelief('x', 0.01)), frame, { position: [0, h / 2, 0.02] });
   kit.addPart(g, createBoxFactory(w + t * 2, t * 1.2, d * 1.6), frame, { name: 'sill', position: [0, -h / 2 - t * 0.3, 0.06] });
   kit.addPart(g, createBoxFactory(t, h, d), frame, { position: [-w / 2, 0, 0.02] });
   kit.addPart(g, createBoxFactory(t, h, d), frame, { position: [w / 2, 0, 0.02] });
-  kit.addPart(g, createBoxFactory(t * 0.5, h, d * 0.6), frame, { position: [0, 0, 0.02] });
-  kit.addPart(g, createBoxFactory(w, t * 0.5, d * 0.6), frame, { position: [0, h * 0.1, 0.02] });
+  if (!open) {
+    kit.addPart(g, createBoxFactory(t * 0.5, h, d * 0.6), frame, { position: [0, 0, 0.02] });
+    kit.addPart(g, createBoxFactory(w, t * 0.5, d * 0.6), frame, { position: [0, h * 0.1, 0.02] });
+  }
   if (shutters) {
     for (const s of [-1, 1]) {
       kit.addPart(g, createBoxFactory(w * 0.5, h * 1.05, 0.06, createSidingRelief(0.12, 0.015)), shutters,
@@ -53,7 +61,18 @@ function addWindow(kit: PartKit, parent: THREE.Object3D, w: number, h: number, f
   return g;
 }
 
-export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: HouseParams, withLights: boolean) {
+/** The window left open by `buildHouse(..., { openWindow: true })`: an empty group at the opening's center, facing local +z (cm). */
+export interface OpenHouseWindow {
+  anchor: THREE.Object3D;
+  width: number;
+  height: number;
+  /** Half size of the opening the frame leaves clear. */
+  clearHalfWidth: number;
+  clearHalfHeight: number;
+}
+
+export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: HouseParams, withLights: boolean,
+  options: { openWindow?: boolean; foundationDepth?: number } = {}) {
   const style = p.style === 'random' ? rng.pick(STYLES.slice(1)) : p.style;
   const wallColor = style === 'brick' ? rng.pick(['#8f3b2e', '#a14a3b', '#7a3328']) : rng.pick(HOUSE_WALL_COLORS);
   const roofColor = rng.pick(ROOF_COLORS);
@@ -75,7 +94,9 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   parent.add(house);
   // Village base plate with snow, like a ceramic Christmas-village piece.
   const baseW = W + 4, baseD = D + 5;
-  kit.addPart(house, createBoxFactory(baseW, 0.5, baseD, createNoiseRelief(0.02, 2)), createSurfaceMaterial('#3a2a20', 0.9), { name: 'base', position: [0, 0.25, 0] });
+  // The plate's top sits at 0.5; a foundation extends it down into uneven ground so it never floats.
+  const baseH = 0.5 + (options.foundationDepth ?? 0);
+  kit.addPart(house, createBoxFactory(baseW, baseH, baseD, createNoiseRelief(0.02, 2)), createSurfaceMaterial('#3a2a20', 0.9), { name: 'base', position: [0, 0.5 - baseH / 2, 0] });
   if (p.snow) {
     kit.addPart(house, createDeformedFactory(createBoxFactory(baseW - 0.2, 0.3, baseD - 0.2, combineReliefs(createNoiseRelief(0.12, 0.9, p.seed), createGlitterRelief(0.02, 12))),
       (v) => { if (v.y > 0) v.y += 0.12 * Math.sin(v.x * 0.7) * Math.cos(v.z * 0.6); }), snow, { name: 'ground_snow', position: [0, 0.62, 0] });
@@ -164,6 +185,7 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     }
   }
   const pool: THREE.Mesh[] = [];
+  let openWindow: OpenHouseWindow | null = null;
   for (const spec of windows) {
     const lit = p.lightsOn && rng.chance(0.8);
     const holder = new THREE.Group();
@@ -172,8 +194,16 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     holder.rotation.y = faceRot;
     holder.position.y = spec.y;
     body.add(holder);
-    const win = addWindow(kit, holder, spec.w, spec.h, trim, lit ? pane : createSurfaceMaterial('#1b2430', 0.1, 0.2), rng, shutters);
+    // The first ground-floor front window is the open one.
+    const open = !!options.openWindow && !openWindow && spec.face === 'front' && spec.y < floorH;
+    const win = addWindow(kit, holder, spec.w, spec.h, trim, lit ? pane : createSurfaceMaterial('#1b2430', 0.1, 0.2), rng, shutters, open);
     win.position.set(spec.x, 0, halfDepth + 0.03);
+    if (open) {
+      openWindow = {
+        anchor: win, width: spec.w, height: spec.h,
+        clearHalfWidth: (spec.w - WINDOW_FRAME_BAR) / 2, clearHalfHeight: (spec.h - WINDOW_FRAME_BAR) / 2,
+      };
+    }
     if (lit && spec.y < floorH) {
       const glow = createGlowPool(lightColor, 1.6, 0.35);
       glow.position.set(spec.x, -spec.y + 0.42, halfDepth + 1.4);
@@ -190,6 +220,7 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     body.add(lamp);
   }
   return {
+    openWindow: openWindow as OpenHouseWindow | null,
     animate: (time: number) => {
       if (!p.flicker || !p.lightsOn) return;
       const flicker = 0.85 + 0.1 * Math.sin(time * 7.3 + p.seed) + 0.05 * Math.sin(time * 17.1);

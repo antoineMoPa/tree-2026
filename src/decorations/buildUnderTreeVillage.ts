@@ -4,7 +4,7 @@ import { createSeededRng } from './assets/rng';
 import { buildStreetlamp, type LampParams } from './assets/kinds/streetlamp';
 import { buildTrain, createOvalTrackPath } from './assets/kinds/train';
 import { buildTrainTunnelHill } from './buildTrainTunnelHill';
-import { buildHouse, houseAsset, type HouseParams } from './assets/kinds/house';
+import { buildHouse, houseAsset, type HouseParams, type OpenHouseWindow } from './assets/kinds/house';
 import { ribbonsAsset } from './assets/kinds/ribbons';
 import { WARM_LIGHT } from './assets/materials';
 import { CENTIMETERS_TO_METERS } from './hangDecorationsOnTree';
@@ -27,12 +27,19 @@ const HOUSE_SPOTS_CM: ReadonlyArray<{ x: number; z: number; seed: number }> = [
   { x: 25, z: 76, seed: 27 },
 ];
 
+/** This house's front window opens onto a tiny copy of the room: the infinite zoom dives through it. */
+const PORTAL_HOUSE_SEED = 3;
+/** The foam dips up to SNOW_PATCH_TOP below where houses stand: sink their base plates that deep (cm). */
+const HOUSE_FOUNDATION_CM = 2.5;
+
 /**
  * Real-size gifts (10–22 cm) read tiny next to a 2 m tree, so they're shown 1.5× larger.
  * Clustered (big one in the middle, two to the sides) between the stand and the front curve:
  * a row of that size would run over the rails. Track-local cm.
  */
 const GIFT_SCALE = 1.5;
+/** The foam dips below where gifts stand: sink them ~1 inch so they rest in it instead of floating (cm). */
+const GIFT_SINK_CM = 2.5;
 const GIFT_SPOTS_CM: ReadonlyArray<{ x: number; z: number; turn: number }> = [
   { x: 24, z: 0, turn: Math.PI / 2 + 0.15 },
   { x: 18, z: -26, turn: Math.PI / 2 - 0.35 },
@@ -53,6 +60,7 @@ const LAMP_SPOTS_CM: ReadonlyArray<readonly [number, number]> = [
 
 export interface UnderTreeVillage {
   group: THREE.Group;
+  portalWindow: OpenHouseWindow;
   animate(time: number, delta: number): void;
 }
 
@@ -60,10 +68,11 @@ const LAMP_PARAMS: LampParams = {
   seed: 9, style: 'victorian', height: 8, poleColor: '#1d2420', lightColor: WARM_LIGHT, intensity: 3, wreath: true, garland: false, snow: true,
 };
 
-function buildHouses(): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[] } {
+function buildHouses(): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[]; portalWindow: OpenHouseWindow } {
   const kit = new PartKit();
   const houses = kit.root;
   const animators: Array<(time: number) => void> = [];
+  let portalWindow: OpenHouseWindow | null = null;
   for (const spot of HOUSE_SPOTS_CM) {
     const house = new THREE.Group();
     house.position.set(spot.x, 0, spot.z);
@@ -71,13 +80,15 @@ function buildHouses(): { group: THREE.Group; animators: Array<(time: number) =>
     houses.add(house);
     const params: HouseParams = { ...(houseAsset.defaults as HouseParams), seed: spot.seed, style: 'random', floors: spot.seed === 14 ? 2 : 1 };
     // No point light per house: the lit panes glow (bloom) and cast a fake light pool on the snow.
-    const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false);
+    const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false, { openWindow: spot.seed === PORTAL_HOUSE_SEED, foundationDepth: HOUSE_FOUNDATION_CM });
     if (built.animate) animators.push(built.animate);
+    portalWindow ??= built.openWindow;
   }
+  if (!portalWindow) throw new Error(`House ${PORTAL_HOUSE_SEED} has no open window`);
   const footprints = [...houses.children].map((house) => measureShadowFootprint(house, houses));
   // Pane materials keep their identity through batching, so the fireplace flicker still works.
   mergeStaticMeshesByMaterial(houses);
-  return { group: houses, animators, footprints };
+  return { group: houses, animators, footprints, portalWindow };
 }
 
 function buildGifts(): { group: THREE.Group; footprints: ShadowFootprint[] } {
@@ -88,7 +99,7 @@ function buildGifts(): { group: THREE.Group; footprints: ShadowFootprint[] } {
   gifts.children.forEach((gift, i) => {
     const spot = GIFT_SPOTS_CM[i];
     if (!spot) return;
-    gift.position.set(spot.x, 0, spot.z);
+    gift.position.set(spot.x, -GIFT_SINK_CM, spot.z);
     gift.rotation.y = spot.turn;
     gift.scale.setScalar(GIFT_SCALE);
   });
@@ -154,6 +165,7 @@ export function buildUnderTreeVillage(wallX: number, wallZ: number): UnderTreeVi
 
   return {
     group: scene,
+    portalWindow: houses.portalWindow,
     animate: (time, delta) => {
       train.animate?.(time, delta);
       for (const animate of houses.animators) animate(time);

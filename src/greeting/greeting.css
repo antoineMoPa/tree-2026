@@ -11,6 +11,8 @@
   opacity: 0;
   transition: opacity 1.2s ease 0.4s;
   pointer-events: none;
+  /* Fades as the camera zooms toward the tiny house (set per frame), on top of the reveal transition. */
+  filter: opacity(var(--zoom-text-opacity, 1));
 }
 .greeting-card.visible { opacity: 1; }
 .greeting-title {

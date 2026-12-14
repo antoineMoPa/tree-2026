@@ -42,6 +42,8 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { attachInfiniteZoom } from './infiniteZoom/attachInfiniteZoom';
+import { WARM_LIGHT } from './decorations/assets/materials';
 
 type QualityLevel = keyof typeof NEEDLE_DENSITY_PRESETS;
 const QUALITY: QualityLevel = 'medium';
@@ -138,8 +140,6 @@ function startApp(): void {
   controls.target.set(1.3, 1.05, -0.1);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.minDistance = 1.0;
-  controls.maxDistance = 6.5;
   controls.minPolarAngle = 0.35;
   controls.maxPolarAngle = 1.62;
   // Stay in front of the corner: between the two walls' normals.
@@ -192,7 +192,14 @@ function startApp(): void {
   // Static scene: shadow maps render once, after everything that casts is in place.
   renderer.shadowMap.needsUpdate = true;
 
-  const { composer, bloom } = createComposer(renderer, scene, camera);
+  scene.updateMatrixWorld(true);
+  const zoom = attachInfiniteZoom({
+    renderer, scene, orbitCamera: camera, controls, window: village.portalWindow,
+    glowColor: new Color(WARM_LIGHT).multiplyScalar(2.2),
+  });
+  const viewCamera = zoom.viewCamera;
+  zoom.renderWindowViews(0);
+  const { composer, bloom } = createComposer(renderer, scene, viewCamera);
   renderer.info.autoReset = false;
   const timer = new Timer();
   // The greeting text reflects and is lit by the scene: snapshot the frame (right after a render,
@@ -205,7 +212,7 @@ function startApp(): void {
     snapshot.width = Math.max(1, Math.round(window.innerWidth / 3));
     snapshot.height = Math.max(1, Math.round(window.innerHeight / 3));
     snapshot.getContext('2d')?.drawImage(renderer.domElement, 0, 0, snapshot.width, snapshot.height);
-    const glow = TREE_GLOW_CENTER.clone().project(camera);
+    const glow = TREE_GLOW_CENTER.clone().project(viewCamera);
     updateSceneLightingForText({
       snapshot,
       lightScreen: { x: ((glow.x + 1) / 2) * window.innerWidth, y: ((1 - glow.y) / 2) * window.innerHeight },
@@ -226,6 +233,8 @@ function startApp(): void {
     for (const animate of animators) animate(timer.getElapsed(), delta);
     controls.update();
     renderer.info.reset();
+    zoom.renderWindowViews(delta);
+    fadeTextWithZoom(zoom.readZoomLevel());
     composer.render(delta);
     if (sceneCaptureRequested) {
       sceneCaptureRequested = false;
@@ -240,11 +249,13 @@ function startApp(): void {
     requestAnimationFrame(renderFrame);
   };
   controls.addEventListener('change', requestSceneCaptureWhenStill);
+  renderer.domElement.addEventListener('wheel', requestSceneCaptureWhenStill);
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     composer.setSize(window.innerWidth, window.innerHeight);
+    zoom.resize();
     bloom.resolution.set(window.innerWidth, window.innerHeight);
     requestRenderFrame();
     requestSceneCaptureWhenStill();
@@ -262,6 +273,7 @@ function startApp(): void {
   showGreetingOrBuilder();
   Object.assign(window, {
     treeReady: true,
+    jumpToZoom: zoom.jumpToZoom,
     /** Debug: average GPU+CPU time of one full frame, in ms. */
     measureFrameMs: (frames = 30): number => {
       const gl = renderer.getContext();
@@ -272,6 +284,16 @@ function startApp(): void {
       return (performance.now() - begin) / frames;
     },
   });
+}
+
+/** The greeting fades out over the first steps of a zoom, and comes back once zoomed fully out. */
+const TEXT_FADE_ZOOM_SPAN = 0.15;
+let textOpacity = 1;
+function fadeTextWithZoom(zoomLevel: number): void {
+  const opacity = Math.round(Math.max(0, 1 - zoomLevel / TEXT_FADE_ZOOM_SPAN) * 100) / 100;
+  if (opacity === textOpacity) return;
+  textOpacity = opacity;
+  document.documentElement.style.setProperty('--zoom-text-opacity', String(opacity));
 }
 
 /** `?builder` opens the message editor; `?m=…` shows a friend's personal greeting. */
