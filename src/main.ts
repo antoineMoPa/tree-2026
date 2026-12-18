@@ -35,7 +35,7 @@ import { readGreetingFromUrl } from './greeting/encodeGreeting';
 import { mountGreetingBuilder } from './greeting/mountGreetingBuilder';
 import { showGreetingCard } from './greeting/showGreetingCard';
 import { updateSceneLightingForText } from './greeting/sceneLightingForText';
-import { buildFallingSnow } from './effects/buildFallingSnow';
+import { buildVillageSnowfall } from './effects/buildVillageSnowfall';
 import { buildFireplace, FIREPLACE_CUTOUT } from './fireplace/buildFireplace';
 import { buildChimneyBreast } from './room/buildChimneyBreast';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -169,14 +169,12 @@ function startApp(): void {
   const lightString = buildTreeLightString(skeleton);
   tree.add(decorations.group, lightString.group, carousel.group);
   animators.push(carousel.animate);
-  const village = buildUnderTreeVillage(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
+  const village = buildUnderTreeVillage(renderer, DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
   scene.add(village.group);
+  recordTiming('village');
   animators.push((time) => lightString.animate(time), village.animate);
-  // Snow drifts through the part of the room in front of the corner.
-  const fallingSnow = buildFallingSnow({
-    min: new Vector3(DEFAULT_ROOM_LAYOUT.leftWallX + 0.05, 0, DEFAULT_ROOM_LAYOUT.backWallZ + 0.05),
-    max: new Vector3(2.6, DEFAULT_ROOM_LAYOUT.wallHeight - 0.1, 2.6),
-  });
+  // Snow falls over the village only, at model scale.
+  const fallingSnow = buildVillageSnowfall(DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
   scene.add(fallingSnow.points);
   animators.push(fallingSnow.animate);
   recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);

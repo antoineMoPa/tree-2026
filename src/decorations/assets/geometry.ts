@@ -51,6 +51,12 @@ export function createBoxFactory(w: number, h: number, d: number, relief?: Relie
   };
 }
 
+/** A box whose game mesh is already subdivided (about one quad per `cmPerSegment`): it can carry per-vertex baked occlusion and deform smoothly. */
+export function createSegmentedBoxFactory(w: number, h: number, d: number, cmPerSegment: number): ShapeFactory {
+  const segments = (size: number) => clampSegments(size / cmPerSegment, 1, 64);
+  return createStaticFactory(() => new THREE.BoxGeometry(w, h, d, segments(w), segments(h), segments(d)));
+}
+
 export interface CylinderOptions {
   radiusTop: number;
   radiusBottom: number;

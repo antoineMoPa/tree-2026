@@ -7,7 +7,7 @@ const OUTPUT_INDEX: Record<BakedMapKind, number> = { albedo: 0, normal: 1, orm: 
 
 export interface BakedMap {
   texture: THREE.Texture;
-  /** RGBA bytes, bottom row first, kept for the debug views. */
+  /** RGBA bytes, bottom row first, kept for the debug views. Empty when the bake skipped the readback. */
   pixels: Uint8Array;
   size: number;
 }
@@ -26,6 +26,8 @@ export function bakeMaterialMaps(
   uniforms: Record<string, THREE.IUniform>,
   kinds: readonly BakedMapKind[],
   size: number,
+  /** Reading pixels back stalls the GPU: skip it when no debug view needs them. */
+  readPixels = true,
 ): BakedMapSet {
   const outputUniform: THREE.IUniform<number> = { value: 0 };
   const texelUniform: THREE.IUniform<THREE.Vector2> = { value: new THREE.Vector2(1 / size, 1 / size) };
@@ -46,8 +48,8 @@ export function bakeMaterialMaps(
     });
     outputUniform.value = OUTPUT_INDEX[kind];
     pass.renderMaterialToTarget(renderer, material, target);
-    const pixels = new Uint8Array(size * size * 4);
-    renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
+    const pixels = new Uint8Array(readPixels ? size * size * 4 : 0);
+    if (readPixels) renderer.readRenderTargetPixels(target, 0, 0, size, size, pixels);
     maps[kind] = { texture: target.texture, pixels, size };
   }
   material.dispose();

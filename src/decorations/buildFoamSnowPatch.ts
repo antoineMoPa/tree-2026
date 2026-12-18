@@ -20,6 +20,13 @@ function computeOutlineRadius(angle: number): number {
   return PATCH_RADIUS * (1 + wobble * 0.32);
 }
 
+/** True when (x, z) (room meters) lies over the pad, `inset` meters in from its outline and clear of the walls. */
+export function isOverSnowPatch(x: number, z: number, wallX: number, wallZ: number, inset = 0): boolean {
+  if (x < wallX + inset || z < wallZ + inset) return false;
+  const dx = x - PATCH_CENTER.x, dz = z - PATCH_CENTER.y;
+  return Math.hypot(dx, dz) < computeOutlineRadius(Math.atan2(dz, dx)) - inset;
+}
+
 function computeSnowHeight(x: number, z: number, edgeRatio: number): number {
   // Rounded rolled edge, then soft mounds and fine fluff on top.
   const edge = THREE.MathUtils.smoothstep(1, 0.82, edgeRatio);

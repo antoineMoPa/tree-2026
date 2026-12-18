@@ -10,6 +10,9 @@ import { WARM_LIGHT } from './assets/materials';
 import { CENTIMETERS_TO_METERS } from './hangDecorationsOnTree';
 import { mergeStaticMeshesByMaterial } from './mergeStaticMeshesByMaterial';
 import { buildFoamSnowPatch, SNOW_PATCH_TOP } from './buildFoamSnowPatch';
+import { createHouseSurfaceLibrary, type HouseSurfaceLibrary } from './assets/houseSurfaces/bakeHouseSurfaces';
+import { applyPlanarSurfaceUvs, bakeVertexOcclusion } from './assets/houseSurfaces/finishHouseSurfaces';
+import { createChristmasMaterials, type ChristmasMaterials } from './assets/kinds/houseChristmas';
 import { bakeSnowContactShadows, measureShadowFootprint, moveFootprintsToWorld, type ShadowFootprint } from './bakeSnowContactShadows';
 
 /** The glowing tree, the main light at night: baked shadows fall away from it (room meters). */
@@ -68,7 +71,7 @@ const LAMP_PARAMS: LampParams = {
   seed: 9, style: 'victorian', height: 8, poleColor: '#1d2420', lightColor: WARM_LIGHT, intensity: 3, wreath: true, garland: false, snow: true,
 };
 
-function buildHouses(): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[]; portalWindow: OpenHouseWindow } {
+function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterials): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[]; portalWindow: OpenHouseWindow } {
   const kit = new PartKit();
   const houses = kit.root;
   const animators: Array<(time: number) => void> = [];
@@ -80,7 +83,11 @@ function buildHouses(): { group: THREE.Group; animators: Array<(time: number) =>
     houses.add(house);
     const params: HouseParams = { ...(houseAsset.defaults as HouseParams), seed: spot.seed, style: 'random', floors: spot.seed === 14 ? 2 : 1 };
     // No point light per house: the lit panes glow (bloom) and cast a fake light pool on the snow.
-    const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false, { openWindow: spot.seed === PORTAL_HOUSE_SEED, foundationDepth: HOUSE_FOUNDATION_CM });
+    const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false, {
+      openWindow: spot.seed === PORTAL_HOUSE_SEED, foundationDepth: HOUSE_FOUNDATION_CM, surfaces, christmas,
+    });
+    applyPlanarSurfaceUvs(house);
+    bakeVertexOcclusion(house);
     if (built.animate) animators.push(built.animate);
     portalWindow ??= built.openWindow;
   }
@@ -124,7 +131,7 @@ function buildStreetlamps(): THREE.Group {
   return lamps;
 }
 
-export function buildUnderTreeVillage(wallX: number, wallZ: number): UnderTreeVillage {
+export function buildUnderTreeVillage(renderer: THREE.WebGLRenderer, wallX: number, wallZ: number): UnderTreeVillage {
   const scene = new THREE.Group();
   scene.name = 'under-tree-village';
   const snow = buildFoamSnowPatch(wallX, wallZ);
@@ -138,23 +145,29 @@ export function buildUnderTreeVillage(wallX: number, wallZ: number): UnderTreeVi
   village.rotation.y = -Math.PI / 4;
   village.scale.setScalar(CENTIMETERS_TO_METERS);
 
+  const surfaces = createHouseSurfaceLibrary(renderer);
+  const christmas = createChristmasMaterials(surfaces.createSurfaceMaterial('snow', '#f4f7ff'), new THREE.Color(WARM_LIGHT));
   const trainKit = new PartKit();
   const train = buildTrain(trainKit, trainKit.root, createSeededRng(2), {
-    seed: 2, radius: TRACK_RADIUS_CM, straight: TRACK_STRAIGHT_CM, wagons: 3, speed: 9, locoColor: '#1f3a5a', headlight: true,
-  }, false);
+    seed: 2, radius: TRACK_RADIUS_CM, straight: TRACK_STRAIGHT_CM, wagons: 3, speed: 9, locoColor: '#141517', headlight: true,
+  }, false, { surfaces, christmas });
   // Shadow maps render once for the static scene; moving cars use their blob shadows instead.
   trainKit.root.traverse((object) => {
     object.castShadow = false;
   });
-  // Each car moves as one rigid body: batch its parts, keep the spinning wheels separate.
+  // Each car moves as one rigid body: batch its parts, keep the spinning wheelsets and the moving rods separate.
+  const movingParts = new Set(['wheel', 'side_rod', 'main_rod', 'piston_rod']);
   for (const car of [...trainKit.root.children]) {
-    if (car instanceof THREE.Group) mergeStaticMeshesByMaterial(car, (mesh) => mesh.name === 'wheel');
+    if (!(car instanceof THREE.Group)) continue;
+    applyPlanarSurfaceUvs(car);
+    bakeVertexOcclusion(car);
+    mergeStaticMeshesByMaterial(car, (mesh) => movingParts.has(mesh.name));
   }
   // Snow hill over the back curve (behind the stand): from 8 cm before the curve to 8 cm after it.
   const trackPath = createOvalTrackPath(TRACK_RADIUS_CM, TRACK_STRAIGHT_CM);
   const backCurveStart = 2 * TRACK_STRAIGHT_CM + Math.PI * TRACK_RADIUS_CM;
   village.add(buildTrainTunnelHill(trackPath, { start: backCurveStart - 8, end: trackPath.length + 8 }));
-  const houses = buildHouses();
+  const houses = buildHouses(surfaces, christmas);
   const gifts = buildGifts();
   village.add(trainKit.root, buildStreetlamps(), houses.group, gifts.group);
   scene.updateMatrixWorld(true);

@@ -17,7 +17,7 @@ function describeMaterialForBatching(material: THREE.Material): string {
   ]);
 }
 
-function prepareGeometryForMerge(mesh: THREE.Mesh, toRoot: THREE.Matrix4): THREE.BufferGeometry {
+function prepareGeometryForMerge(mesh: THREE.Mesh, toRoot: THREE.Matrix4, withColors: boolean): THREE.BufferGeometry {
   const source = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
   const geometry = new THREE.BufferGeometry();
   const position = source.getAttribute('position');
@@ -25,6 +25,8 @@ function prepareGeometryForMerge(mesh: THREE.Mesh, toRoot: THREE.Matrix4): THREE
   if (!source.getAttribute('normal')) source.computeVertexNormals();
   geometry.setAttribute('normal', source.getAttribute('normal'));
   geometry.setAttribute('uv', source.getAttribute('uv') ?? new THREE.BufferAttribute(new Float32Array(position.count * 2), 2));
+  // Baked per-vertex occlusion rides along; parts without it read as unoccluded.
+  if (withColors) geometry.setAttribute('color', source.getAttribute('color') ?? new THREE.BufferAttribute(new Float32Array(position.count * 3).fill(1), 3));
   geometry.applyMatrix4(toRoot);
   return geometry;
 }
@@ -47,7 +49,7 @@ export function mergeStaticMeshesByMaterial(
     merged.push(mesh);
     const key = describeMaterialForBatching(mesh.material);
     const batch = batches.get(key) ?? { material: mesh.material, geometries: [], castShadow: false };
-    batch.geometries.push(prepareGeometryForMerge(mesh, new THREE.Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld)));
+    batch.geometries.push(prepareGeometryForMerge(mesh, new THREE.Matrix4().multiplyMatrices(rootInverse, mesh.matrixWorld), mesh.material.vertexColors));
     batch.castShadow ||= mesh.castShadow;
     batches.set(key, batch);
   });

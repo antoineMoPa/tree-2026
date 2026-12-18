@@ -1,20 +1,19 @@
 import * as THREE from 'three';
-import {
-  createBoxFactory, createCylinderFactory, createLatheFactory, createPrismGeometry, createSphereFactory, createStaticFactory,
-  createSweptProfileGeometry,
-} from '../geometry';
-import { createGlowMaterial, createGlossyMaterial, getGlowPoolTexture, createMetalMaterial, createSurfaceMaterial } from '../materials';
-import { combineReliefs, createNoiseRelief, createRingRelief, createRivetRelief, createWoodGrainRelief } from '../relief';
+import { createStaticFactory, createSweptProfileGeometry } from '../geometry';
+import { createSnowMaterial, createSurfaceMaterial, getGlowPoolTexture } from '../materials';
 import type { PartKit } from '../parts';
 import type { Rng } from '../rng';
 import { defineAsset } from '../types';
-import { addOrnament } from './ornaments';
+import type { HouseSurfaceLibrary } from '../houseSurfaces/bakeHouseSurfaces';
+import { createChristmasMaterials, type ChristmasMaterials } from './houseChristmas';
+import { createBulbStringMaterial } from './train/trainDecor';
+import { buildLocomotive } from './train/trainLocomotive';
+import { GAUGE, createWheelsetMaterial } from './train/trainRunningGear';
+import { buildWagon, type WagonKind } from './train/trainWagons';
 
 type TrainParams = {
   seed: number; radius: number; straight: number; wagons: number; speed: number; locoColor: string; headlight: boolean;
 };
-
-const GAUGE = 3.0; // 1435 mm / 48
 
 export interface TrackPath { length: number; pointAt(s: number, out: THREE.Vector3): THREE.Vector3 }
 
@@ -45,13 +44,11 @@ function addTrack(kit: PartKit, root: THREE.Object3D, path: TrackPath) {
   const railProfile = [new THREE.Vector2(-0.12, 0), new THREE.Vector2(0.12, 0), new THREE.Vector2(0.05, 0.1), new THREE.Vector2(0.05, 0.32),
     new THREE.Vector2(0.1, 0.36), new THREE.Vector2(0.1, 0.46), new THREE.Vector2(-0.1, 0.46), new THREE.Vector2(-0.1, 0.36),
     new THREE.Vector2(-0.05, 0.32), new THREE.Vector2(-0.05, 0.1)];
-  const steel = createMetalMaterial('#9a9ea4', 0.35);
   for (const side of [-1, 1]) {
     const offset = railProfile.map((p) => new THREE.Vector2(p.x + (side * GAUGE) / 2, p.y + 0.35));
     kit.addPart(root, createStaticFactory(() => createSweptProfileGeometry(center, offset, true)),
       new THREE.MeshStandardMaterial({ color: '#9a9ea4', roughness: 0.35, metalness: 1, side: THREE.DoubleSide }), { name: 'rail' });
   }
-  steel.dispose();
   root.add(buildTiesAsTopQuads(path));
 }
 
@@ -101,117 +98,37 @@ function buildTiesAsTopQuads(path: TrackPath): THREE.Mesh {
   return ties;
 }
 
-function addWheels(kit: PartKit, car: THREE.Object3D, xs: number[], radius: number, wheelMat: THREE.Material, spokes: boolean) {
-  const wheels: THREE.Object3D[] = [];
-  for (const x of xs) for (const side of [-1, 1]) {
-    const w = kit.addPart(car, createCylinderFactory({ radiusTop: radius, radiusBottom: radius, height: 0.3, lowRadial: 12,
-      relief: spokes ? createRivetRelief(radius * 0.5, 0.1, 0.03) : createRingRelief(0.1, 0.02) }), wheelMat,
-    { name: 'wheel', position: [x, radius, side * (GAUGE / 2 + 0.05)], rotation: [Math.PI / 2, 0, 0] });
-    wheels.push(w);
-  }
-  return wheels;
+export interface TrainDressing {
+  surfaces?: HouseSurfaceLibrary;
+  christmas?: ChristmasMaterials;
 }
 
-function buildLocomotive(kit: PartKit, rng: Rng, p: TrainParams, withLights: boolean) {
-  const loco = new THREE.Group();
-  const body = createGlossyMaterial(p.locoColor, 0.35);
-  const black = createSurfaceMaterial('#1a1a1c', 0.5, 0.4);
-  const brass = createMetalMaterial('#d4a94f', 0.3);
-  const red = createSurfaceMaterial('#a0141e', 0.5);
-  const panel = combineReliefs(createRivetRelief(0.45, 0.06, 0.02), createNoiseRelief(0.004, 10));
-  kit.addPart(loco, createBoxFactory(13, 0.8, 3.4, panel), black, { name: 'chassis', position: [0, 1.6, 0] });
-  kit.addPart(loco, createCylinderFactory({ radiusTop: 1.75, radiusBottom: 1.75, height: 8.5, lowRadial: 12,
-    relief: combineReliefs(createRingRelief(2.1, 0.06, 6), createRivetRelief(0.5, 0.05, 0.02)) }), body,
-  { name: 'boiler', position: [1.2, 3.8, 0], rotation: [0, 0, Math.PI / 2] });
-  kit.addPart(loco, createCylinderFactory({ radiusTop: 1.85, radiusBottom: 1.85, height: 1.4, lowRadial: 12, relief: createRivetRelief(0.4, 0.06, 0.02) }),
-    black, { name: 'smokebox', position: [5.9, 3.8, 0], rotation: [0, 0, Math.PI / 2] });
-  kit.addPart(loco, createLatheFactory([new THREE.Vector2(0.6, 0), new THREE.Vector2(0.45, 0.6), new THREE.Vector2(0.55, 1.6),
-    new THREE.Vector2(0.85, 2.2), new THREE.Vector2(0.7, 2.3), new THREE.Vector2(0.5, 2.3)], 10, createRingRelief(0.3, 0.02)), black,
-  { name: 'chimney', position: [5.6, 5.3, 0] });
-  kit.addPart(loco, createSphereFactory(0.8, 10, 6, createNoiseRelief(0.01, 5), Math.PI / 2), brass, { name: 'steam_dome', position: [2.2, 5.4, 0] });
-  kit.addPart(loco, createCylinderFactory({ radiusTop: 0.3, radiusBottom: 0.35, height: 0.8, lowRadial: 8 }), brass, { name: 'whistle', position: [-0.6, 5.8, 0] });
-  // Cab with lit windows.
-  kit.addPart(loco, createBoxFactory(4, 4.4, 3.6, panel), body, { name: 'cab', position: [-4.4, 4.2, 0] });
-  kit.addPart(loco, createBoxFactory(4.8, 0.3, 4.2, createRivetRelief(0.5, 0.05, 0.02)), black, { name: 'cab_roof', position: [-4.4, 6.5, 0] });
-  const window = createGlowMaterial('#ffbe6b', 1.6);
-  for (const side of [-1, 1]) {
-    kit.addPart(loco, createBoxFactory(1.6, 1.3, 0.05), window, { name: 'cab_window', position: [-4.2, 5.1, side * 1.82], castShadow: false });
-  }
-  kit.addPart(loco, createStaticFactory(() => createPrismGeometry(3.4, 1.6, 1.6)), red,
-    { name: 'cowcatcher', position: [7.3, 0.5, 0], rotation: [Math.PI / 2, 0, -Math.PI / 2] });
-  kit.addPart(loco, createBoxFactory(0.6, 0.4, 3.6), red, { name: 'buffer_beam', position: [6.6, 1.6, 0] });
-  const lampMat = createGlowMaterial('#fff1c8', p.headlight ? 4 : 0.2);
-  kit.addPart(loco, createCylinderFactory({ radiusTop: 0.45, radiusBottom: 0.45, height: 0.6, lowRadial: 8 }), brass, { position: [6.8, 4.9, 0], rotation: [0, 0, Math.PI / 2] });
-  kit.addPart(loco, createCylinderFactory({ radiusTop: 0.36, radiusBottom: 0.36, height: 0.05, lowRadial: 8 }), lampMat,
-    { name: 'headlight', position: [7.12, 4.9, 0], rotation: [0, 0, Math.PI / 2], castShadow: false });
-  if (p.headlight && withLights) {
-    const spot = new THREE.SpotLight('#fff1c8', 400, 60, 0.45, 0.6, 2);
-    spot.position.set(7.2, 4.9, 0);
-    spot.target.position.set(30, 0, 0);
-    loco.add(spot, spot.target);
-  }
-  const wheelMat = createSurfaceMaterial('#7a141c', 0.45, 0.3);
-  const drivers = addWheels(kit, loco, [-1.6, 1.0, 3.6], 1.25, wheelMat, true);
-  const pilots = addWheels(kit, loco, [5.8], 0.7, wheelMat, false);
-  for (const side of [-1, 1]) {
-    kit.addPart(loco, createBoxFactory(5.6, 0.22, 0.12), brass, { name: 'side_rod', position: [1, 1.25, side * (GAUGE / 2 + 0.3)] });
-    kit.addPart(loco, createCylinderFactory({ radiusTop: 0.55, radiusBottom: 0.55, height: 2, lowRadial: 8, relief: createRingRelief(0.4, 0.02) }),
-      black, { name: 'piston', position: [5.0, 2.0, side * 1.9], rotation: [0, 0, Math.PI / 2] });
-  }
-  void rng;
-  return { loco, wheels: [...drivers, ...pilots], wheelRadius: 1.25, length: 15 };
+/** Locomotive, tender, then the wagons: boxcar and gondola as many as asked, the caboose last. */
+function listWagonKinds(count: number): WagonKind[] {
+  const middle: WagonKind[] = ['gift gondola', 'boxcar'];
+  const kinds: WagonKind[] = ['tender'];
+  for (let i = 0; i < count; i++) kinds.push(i === count - 1 ? 'caboose' : middle[i % middle.length]!);
+  return kinds;
 }
 
-function buildWagon(kit: PartKit, rng: Rng, kind: string) {
-  const car = new THREE.Group();
-  const color = rng.pick(['#7a2a20', '#1f4a2a', '#2c3e57', '#c9a24a', '#5a3a2c']);
-  const body = createSurfaceMaterial(color, 0.6);
-  const black = createSurfaceMaterial('#1a1a1c', 0.5, 0.4);
-  const wood = createWoodGrainRelief('x', 0.03, rng.int(0, 99));
-  kit.addPart(car, createBoxFactory(11, 0.6, 3.4, createRivetRelief(0.5, 0.05, 0.02)), black, { name: 'frame', position: [0, 1.5, 0] });
-  if (kind === 'tender') {
-    kit.addPart(car, createBoxFactory(8, 3, 3.6, createRivetRelief(0.45, 0.06, 0.02)), body, { name: 'tender', position: [0, 3.3, 0] });
-    kit.addPart(car, createBoxFactory(7.2, 0.6, 3, createNoiseRelief(0.25, 1.5, 4, 4)), createSurfaceMaterial('#121212', 0.95),
-      { name: 'coal', position: [0, 4.9, 0] });
-  } else if (kind === 'gift gondola') {
-    kit.addPart(car, createBoxFactory(10.6, 2.2, 3.6, wood), body, { name: 'gondola', position: [0, 2.9, 0] });
-    for (let i = 0; i < 4; i++) {
-      const s = rng.range(1.2, 2);
-      kit.addPart(car, createBoxFactory(s, s, s, createNoiseRelief(0.02, 3)), createSurfaceMaterial(rng.pick(['#b3122e', '#1f5a34', '#c9a24a', '#e8e1d0']), 0.5),
-        { name: 'cargo_gift', position: [-3.5 + i * 2.3, 3.6 + s / 2 - 0.4, rng.range(-0.4, 0.4)], rotation: [0, rng.range(-0.4, 0.4), 0] });
-    }
-  } else if (kind === 'ornament tanker') {
-    kit.addPart(car, createCylinderFactory({ radiusTop: 1.6, radiusBottom: 1.6, height: 9.6, lowRadial: 12, relief: createRingRelief(3.2, 0.05, 6) }), body,
-      { name: 'tank', position: [0, 3.6, 0], rotation: [0, 0, Math.PI / 2] });
-    const ornament = addOrnament(kit, car, rng, { seed: 1, count: 1, diameter: 2.2, finish: 'glossy', pattern: 'band', palette: 'traditional' });
-    ornament.position.set(0, 5.9, 0);
-  } else if (kind === 'caboose') {
-    kit.addPart(car, createBoxFactory(9, 3.6, 3.6, wood), createSurfaceMaterial('#a0141e', 0.6), { name: 'caboose', position: [0, 3.6, 0] });
-    kit.addPart(car, createBoxFactory(3.4, 1.6, 3), createSurfaceMaterial('#a0141e', 0.6), { name: 'cupola', position: [0, 6.2, 0] });
-    kit.addPart(car, createBoxFactory(10, 0.25, 4.2), black, { name: 'roof', position: [0, 5.5, 0] });
-    const glow = createGlowMaterial('#ffbe6b', 1.8);
-    for (const side of [-1, 1]) for (const x of [-2.5, 2.5]) {
-      kit.addPart(car, createBoxFactory(1.2, 1.0, 0.05), glow, { name: 'window', position: [x, 4.2, side * 1.82], castShadow: false });
-    }
-  } else {
-    kit.addPart(car, createBoxFactory(10.6, 4, 3.6, combineReliefs(wood, createRivetRelief(0.6, 0.04, 0.015))), body, { name: 'boxcar', position: [0, 3.8, 0] });
-    kit.addPart(car, createBoxFactory(11, 0.25, 4), black, { name: 'roof', position: [0, 5.9, 0] });
-    for (const side of [-1, 1]) kit.addPart(car, createBoxFactory(2.6, 3.2, 0.1, wood), createSurfaceMaterial('#3a2a20', 0.7), { name: 'door', position: [0, 3.7, side * 1.85] });
-  }
-  const wheels = addWheels(kit, car, [-3.6, -2.4, 2.4, 3.6], 0.7, createSurfaceMaterial('#2a2a2a', 0.4, 0.6), false);
-  kit.addPart(car, createBoxFactory(0.8, 0.5, 0.6), black, { name: 'coupler', position: [5.8, 1.5, 0] });
-  return { car, wheels, wheelRadius: 0.7, length: kind === 'tender' ? 9 : 12 };
-}
-
-export function buildTrain(kit: PartKit, root: THREE.Object3D, rng: Rng, p: TrainParams, withLights: boolean) {
+export function buildTrain(kit: PartKit, root: THREE.Object3D, rng: Rng, p: TrainParams, withLights: boolean, dressing: TrainDressing = {}) {
   const path = createOvalTrackPath(p.radius, p.straight);
   addTrack(kit, root, path);
-  const cars = [buildLocomotive(kit, rng, p, withLights), buildWagon(kit, rng, 'tender')];
-  const kinds = ['boxcar', 'gift gondola', 'ornament tanker', 'boxcar'];
-  for (let i = 0; i < p.wagons; i++) cars.push(buildWagon(kit, rng, i === p.wagons - 1 ? 'caboose' : rng.pick(kinds)));
+  const christmas = dressing.christmas ?? createChristmasMaterials(createSnowMaterial(), new THREE.Color('#ffb35c'));
+  const bulbs = createBulbStringMaterial();
+  const wheelMaterial = createWheelsetMaterial();
+  const locomotive = buildLocomotive(kit, rng, { headlight: p.headlight, withLights, christmas, bulbs, wheelMaterial });
+  const context = { kit, rng, christmas, bulbs, wheelMaterial, surfaces: dressing.surfaces ?? null };
+  const cars: Array<{ object: THREE.Object3D; wheels: THREE.Mesh[]; wheelRadius: number; length: number }> = [
+    { object: locomotive.loco, wheels: locomotive.wheels, wheelRadius: locomotive.wheelRadius, length: locomotive.length },
+    ...listWagonKinds(p.wagons).map((kind) => {
+      const built = buildWagon(context, kind);
+      return { object: built.car, wheels: built.wheels, wheelRadius: built.wheelRadius, length: built.length };
+    }),
+  ];
   const offsets: number[] = [];
   let off = 0;
-  for (const c of cars) { off += c.length / 2; offsets.push(off); off += c.length / 2 + 0.6; root.add('loco' in c ? c.loco : c.car); }
+  for (const c of cars) { off += c.length / 2; offsets.push(off); off += c.length / 2 + 0.6; root.add(c.object); }
 
   // Soft blob under each car: the scene renders its shadow maps once, so moving cars can't use them.
   const blobMaterial = new THREE.MeshBasicMaterial({ map: getGlowPoolTexture(), color: '#000000', transparent: true, opacity: 0.55, depthWrite: false });
@@ -221,26 +138,28 @@ export function buildTrain(kit: PartKit, root: THREE.Object3D, rng: Rng, p: Trai
     blob.position.y = -0.4; // just above the ties, relative to the railhead
     blob.name = 'car_blob_shadow';
     blob.renderOrder = 1;
-    ('loco' in c ? c.loco : c.car).add(blob);
+    c.object.add(blob);
   }
 
   let head = 0;
+  let driverAngle = 0;
   const a = new THREE.Vector3(), b = new THREE.Vector3();
-  const place = (dt: number) => {
-    head += p.speed * dt;
+  const place = (distance: number) => {
+    head += distance;
+    driverAngle -= distance / locomotive.wheelRadius;
     cars.forEach((c, i) => {
       const s = head - offsets[i]!;
-      const obj = 'loco' in c ? c.loco : c.car;
       path.pointAt(s + c.length * 0.32, a); path.pointAt(s - c.length * 0.32, b);
-      obj.position.addVectors(a, b).multiplyScalar(0.5);
-      obj.position.y = 0.8; // railhead height
-      obj.rotation.y = Math.atan2(-(a.z - b.z), a.x - b.x);
-      for (const w of c.wheels) w.rotation.y -= (p.speed * dt) / c.wheelRadius;
+      c.object.position.addVectors(a, b).multiplyScalar(0.5);
+      c.object.position.y = 0.8; // railhead height
+      c.object.rotation.y = Math.atan2(-(a.z - b.z), a.x - b.x);
+      for (const w of c.wheels) w.rotation.z -= (distance / c.wheelRadius) * ((w.userData.turnScale as number | undefined) ?? 1);
     });
+    locomotive.rods.update(driverAngle);
   };
   place(0);
   return {
-    animate: (_t: number, dt: number) => place(dt),
+    animate: (_t: number, dt: number) => place(p.speed * dt),
   };
 }
 
