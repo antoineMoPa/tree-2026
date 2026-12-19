@@ -99,12 +99,16 @@ export function addFirSwag(kit: PartKit, parent: THREE.Object3D, rng: Rng, m: Ch
   }
 }
 
+/** One bulb of a string; `index` picks its color. */
+export function addBulb(kit: PartKit, parent: THREE.Object3D, m: ChristmasMaterials, position: THREE.Vector3, index: number, scale = 1) {
+  kit.addPart(parent, BULB, m.bulbs[index % m.bulbs.length]!, { name: 'string_bulb', position: [position.x, position.y, position.z], scale, castShadow: false });
+}
+
 /** Colored bulbs along a straight run (a roof rake), each hanging just under it. */
 export function addBulbRun(kit: PartKit, parent: THREE.Object3D, m: ChristmasMaterials, from: THREE.Vector3, to: THREE.Vector3, spacing: number, colorOffset = 0) {
   const count = Math.max(2, Math.round(from.distanceTo(to) / spacing));
   for (let i = 0; i <= count; i++) {
-    const p = from.clone().lerp(to, i / count);
-    kit.addPart(parent, BULB, m.bulbs[(i + colorOffset) % m.bulbs.length]!, { name: 'string_bulb', position: [p.x, p.y, p.z], castShadow: false });
+    addBulb(kit, parent, m, from.clone().lerp(to, i / count), i + colorOffset);
   }
 }
 

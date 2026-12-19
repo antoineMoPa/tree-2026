@@ -7,8 +7,8 @@ import type { CameraPose } from './selfSimilarMap';
  * must stand exactly on the self-similar path for the loop to close.
  */
 
-const EASE_IN = [0.06, 0.36] as const;
-const EASE_OUT = [0.62, 0.9] as const;
+const EASE_IN = [0.04, 0.37] as const;
+const EASE_OUT = [0.58, 0.94] as const;
 /** The lens at full weight, as a share of the resting field of view. */
 const LONG_LENS = 0.7;
 /**
@@ -16,15 +16,37 @@ const LONG_LENS = 0.7;
  * high enough that the line of sight through the window lands on the fire, not on the dark wall over it.
  */
 const CAMERA_ELEVATION = MathUtils.degToRad(6.5);
-/** How far above the window the lens aims, as a share of the half view: the house sits low, sky and peaks above. */
-const AIM_ABOVE = 0.3;
+/**
+ * On the way the camera sinks under the line of the treetops and looks up at the home: the frame ends three quarters
+ * up the hill, and every small fir stands below it. There the village swaps its few firs for the whole grove.
+ * Then the camera tilts down to show it, and climbs back as it nears the house.
+ * Each move starts before the last one ends: the camera rolls through its low point without a stop.
+ */
+const SINK = [0.05, 0.44] as const;
+const CLIMB = [0.34, 0.66] as const;
+const LOW_ELEVATION = MathUtils.degToRad(-5.9);
+const LOOK_UP = [0.08, 0.46] as const;
+const LOOK_DOWN = [0.32, 0.6] as const;
+/** Zoom progress of the swap. The shot must have its full weight here, or an orbited start could show the snow. */
+export const GROVE_SWITCH = 0.378;
+/**
+ * How far above the window the lens aims, as a share of the half view. Looking up: the frame's bottom edge lies
+ * three quarters up the hill. After that: the hill's top stays in view, and the roof too.
+ */
+const AIM_ABOVE_LOOKING_UP = 0.76;
+const AIM_ABOVE = 0.05;
 /** Aim toward the house's middle: the window is at its left. Share of the half view, positive = right. */
 const AIM_RIGHT = 0.12;
 
 const UP = new Vector3(0, 1, 0);
 
+/** Rises to 1 and falls back, with a continuous second derivative: the camera never jerks. */
+function measureRiseAndFall(progress: number, rise: readonly [number, number], fall: readonly [number, number]): number {
+  return MathUtils.smootherstep(progress, ...rise) * (1 - MathUtils.smootherstep(progress, ...fall));
+}
+
 export function measureCinematicWeight(progress: number): number {
-  return MathUtils.smoothstep(progress, ...EASE_IN) * (1 - MathUtils.smoothstep(progress, ...EASE_OUT));
+  return measureRiseAndFall(progress, EASE_IN, EASE_OUT);
 }
 
 export function measureCinematicFov(restFov: number, weight: number): number {
@@ -38,20 +60,23 @@ const aimTurn = new Quaternion();
 const lookMatrix = new Matrix4();
 
 /** Blends `pose` (on the dive path) toward the film shot of `subject`, the window's center. */
-export function blendPoseTowardShot(pose: CameraPose, subject: Vector3, restFov: number, weight: number): void {
+export function blendPoseTowardShot(pose: CameraPose, subject: Vector3, restFov: number, progress: number): void {
+  const weight = measureCinematicWeight(progress);
   if (weight === 0) return;
   const halfTan = (fov: number): number => Math.tan(MathUtils.degToRad(fov / 2));
-  const shotFov = restFov * LONG_LENS;
+  const shotHalfTan = halfTan(restFov * LONG_LENS);
   toCamera.subVectors(pose.position, subject);
   // A longer lens from further back: the house keeps its size on screen.
-  const distance = toCamera.length() * (halfTan(restFov) / halfTan(shotFov));
+  const distance = toCamera.length() * (halfTan(restFov) / shotHalfTan);
   toCamera.setY(0).normalize();
-  shotPosition.copy(subject).addScaledVector(toCamera, distance * Math.cos(CAMERA_ELEVATION));
-  shotPosition.y += distance * Math.sin(CAMERA_ELEVATION);
+  const elevation = MathUtils.lerp(CAMERA_ELEVATION, LOW_ELEVATION, measureRiseAndFall(progress, SINK, CLIMB));
+  const aimAbove = MathUtils.lerp(AIM_ABOVE, AIM_ABOVE_LOOKING_UP, measureRiseAndFall(progress, LOOK_UP, LOOK_DOWN));
+  shotPosition.copy(subject).addScaledVector(toCamera, distance * Math.cos(elevation));
+  shotPosition.y += distance * Math.sin(elevation);
 
   shotTurn.setFromRotationMatrix(lookMatrix.lookAt(shotPosition, subject, UP));
-  shotTurn.multiply(aimTurn.setFromAxisAngle(UP, -Math.atan(AIM_RIGHT * halfTan(shotFov))));
-  shotTurn.multiply(aimTurn.setFromAxisAngle(toCamera.set(1, 0, 0), Math.atan(AIM_ABOVE * halfTan(shotFov))));
+  shotTurn.multiply(aimTurn.setFromAxisAngle(UP, -Math.atan(AIM_RIGHT * shotHalfTan)));
+  shotTurn.multiply(aimTurn.setFromAxisAngle(toCamera.set(1, 0, 0), Math.atan(aimAbove * shotHalfTan)));
 
   pose.position.lerp(shotPosition, weight);
   pose.quaternion.slerp(shotTurn, weight);

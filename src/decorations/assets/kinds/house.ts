@@ -12,6 +12,7 @@ import {
 import type { PartKit } from '../parts';
 import { sampleFractalNoise, type Rng } from '../rng';
 import { defineAsset } from '../types';
+import { addPaperStar } from './houseStar';
 import { addIcicleRow } from './icicles';
 import type { BrickStyle } from '../surface';
 import type { HouseSurfaceLibrary } from '../houseSurfaces/bakeHouseSurfaces';
@@ -182,7 +183,14 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     }
   }
 
+  // The home we zoom into wears a paper star in its gable, as large as the bulbs along the rakes allow.
+  if (options.perched) {
+    const inscribed = (W * roofH) / (W + 2 * Math.hypot(W / 2, roofH));
+    addPaperStar(kit, body, inscribed * 0.74).position.set(0, wallH + inscribed * 0.98, D / 2 + 0.02);
+  }
+
   // Chimney: from inside the roof to above the ridge.
+  let flue: THREE.Object3D | null = null;
   if (rng.chance(0.8)) {
     const cx = rng.pick([-1, 1]) * W * 0.22, cz = rng.range(-D * 0.25, D * 0.25);
     const top = ridgeY + 1.3, bottom = ridgeY - (Math.abs(cx) + 0.6) * tan;
@@ -190,6 +198,9 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     kit.addPart(body, createBoxFactory(1.1, top - bottom, 1.1, createNoiseRelief(0.01, 1)), brickMat,
       { name: 'chimney', position: [cx, (top + bottom) / 2, cz], brick: { clay: '#7d3a2d', mortar: '#a39a8e', brickCm: 0.45, wear: 0.6 }, texelWeight: 2.2 });
     kit.addPart(body, createBoxFactory(1.35, 0.25, 1.35), stone, { name: 'chimney_cap', position: [cx, top + 0.12, cz] });
+    flue = new THREE.Object3D();
+    flue.position.set(cx, top + 0.2, cz);
+    body.add(flue);
   }
 
   // Door with wreath on the front (+z) wall.
@@ -288,6 +299,8 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   }
   return {
     openWindow: openWindow as OpenHouseWindow | null,
+    /** The chimney's mouth, where smoke leaves; null without a chimney. */
+    flue: flue as THREE.Object3D | null,
     doorX,
     animate: (time: number) => {
       if (!p.flicker || !p.lightsOn) return;

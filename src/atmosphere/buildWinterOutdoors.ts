@@ -1,5 +1,4 @@
 import {
-  Vector2,
   BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, MathUtils, Mesh, type MeshPhysicalMaterial, ShaderMaterial, type Texture,
 } from 'three';
 import { createFoamSnowMaterial } from '../decorations/buildFoamSnowPatch';
@@ -10,7 +9,7 @@ import { PANORAMA_BOUNDS_GLSL, WINTER_SKY_GLSL } from './winterSky';
 
 /**
  * What takes the walls' place: a snowfield past the floor's edge, and a sky dome with the mountains.
- * Both dissolve in over the walls, which the dome reads from a separate render.
+ * The walls dissolve over them.
  */
 
 const FIELD_RADIUS = 14;
@@ -61,7 +60,7 @@ function buildSnowfield(layout: RoomLayout): Mesh<BufferGeometry, MeshPhysicalMa
   material.transparent = true;
   material.depthWrite = false; // the white film follows depth: on faded snow it would draw a hard horizon
   const field = new Mesh(geometry, material);
-  field.renderOrder = -5; // before the village's glows
+  field.renderOrder = -9; // before the dissolving walls and the village's glows
   field.name = 'snowfield';
   field.receiveShadow = true;
   return field;
@@ -72,7 +71,7 @@ function buildSkyDome(panorama: Texture): Mesh<BoxGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { panorama: { value: panorama }, roomView: { value: null }, viewSize: { value: new Vector2(1, 1) }, dissolve: { value: 1 } },
+    uniforms: { panorama: { value: panorama } },
     vertexShader: /* glsl */ `
 varying vec3 vDirection;
 void main() {
@@ -83,9 +82,6 @@ void main() {
     fragmentShader: /* glsl */ `
 varying vec3 vDirection;
 uniform sampler2D panorama;
-uniform sampler2D roomView;
-uniform vec2 viewSize;
-uniform float dissolve;
 ${WINTER_SKY_GLSL}
 ${PANORAMA_BOUNDS_GLSL}
 void main() {
@@ -94,21 +90,20 @@ void main() {
     / vec2(PANORAMA_AZIMUTH.y - PANORAMA_AZIMUTH.x, PANORAMA_ELEVATION.y - PANORAMA_ELEVATION.x);
   vec3 painted = texture2D(panorama, vec2(uv.x, clamp(uv.y, 0.001, 0.999))).rgb;
   vec3 sky = mix(painted, paintWinterSky(angles.y), smoothstep(0.82, 0.99, uv.y));
-  if (dissolve < 1.0) sky = mix(texture2D(roomView, gl_FragCoord.xy / viewSize).rgb, sky, dissolve);
   gl_FragColor = vec4(sky, 1.0);
 }`,
   });
   const dome = new Mesh(new BoxGeometry(2, 2, 2), material);
   dome.name = 'winter-sky';
   dome.frustumCulled = false;
-  dome.renderOrder = -10;
+  dome.renderOrder = 10; // last of what is opaque: only where nothing hides it
   return dome;
 }
 
 export interface WinterOutdoors {
   group: Group;
-  /** 0: only the walls show (from `roomView`, a render the size of the view). 1: only the outdoors. */
-  dissolveFromRoom(amount: number, roomView: Texture, width: number, height: number): void;
+  /** 0: the snowfield is gone. 1: it is all there. */
+  fadeSnowfield(opacity: number): void;
 }
 
 export function buildWinterOutdoors(panorama: Texture, layout: RoomLayout): WinterOutdoors {
@@ -120,12 +115,8 @@ export function buildWinterOutdoors(panorama: Texture, layout: RoomLayout): Wint
   moveToLayer(outdoors, OUTDOORS_LAYER);
   return {
     group: outdoors,
-    dissolveFromRoom(amount, roomView, width, height) {
-      const { uniforms } = dome.material;
-      uniforms.dissolve!.value = amount;
-      uniforms.roomView!.value = roomView;
-      uniforms.viewSize!.value.set(width, height);
-      field.material.opacity = amount;
+    fadeSnowfield(opacity) {
+      field.material.opacity = opacity;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { Color, PerspectiveCamera, Plane, Quaternion, Vector2, Vector3, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { Color, MathUtils, PerspectiveCamera, Plane, Quaternion, Vector2, Vector3, type Scene, type Texture, type WebGLRenderer } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { OpenHouseWindow } from '../decorations/assets/kinds/house';
 import { ROOM_LAYER } from '../atmosphere/sceneLayers';
@@ -32,7 +32,8 @@ export interface InfiniteZoom {
 const ZOOM_PER_PIXEL = 0.0004;
 /** Over the first part of a level, the camera glides from wherever the user orbited to the home view. */
 const GLIDE_TO_HOME_SPAN = 0.35;
-const ZOOM_EASING_RATE = 9;
+/** The wheel moves in steps: three eases in a row keep even the zoom's acceleration continuous. */
+const ZOOM_EASING_RATE = 18;
 /** A window smaller than this many pixels on screen shows its glow, not another render. */
 const MIN_PORTAL_PIXELS = 2;
 
@@ -86,6 +87,7 @@ export function attachInfiniteZoom(options: {
 
   let zoom = 0;
   let zoomTarget = 0;
+  const easedZoom = [0, 0];
   renderer.domElement.addEventListener('wheel', (event) => {
     event.preventDefault();
     zoomTarget = Math.max(0, zoomTarget - readWheelPixels(event) * ZOOM_PER_PIXEL);
@@ -122,13 +124,16 @@ export function attachInfiniteZoom(options: {
   return {
     viewCamera,
     renderWindowViews(delta) {
-      zoom += (zoomTarget - zoom) * (1 - Math.exp(-delta * ZOOM_EASING_RATE));
-      if (Math.abs(zoomTarget - zoom) < 1e-5) zoom = zoomTarget;
+      const follow = 1 - Math.exp(-delta * ZOOM_EASING_RATE);
+      easedZoom[0]! += (zoomTarget - easedZoom[0]!) * follow;
+      easedZoom[1]! += (easedZoom[0]! - easedZoom[1]!) * follow;
+      zoom += (easedZoom[1]! - zoom) * follow;
+      if (Math.max(...[...easedZoom, zoom].map((value) => Math.abs(zoomTarget - value))) < 1e-5) zoom = zoomTarget;
       controls.enabled = zoom === 0 && zoomTarget === 0;
 
       const level = Math.floor(zoom);
       const progress = zoom - level;
-      const glide = level === 0 ? easeInOut(progress / GLIDE_TO_HOME_SPAN) : 1;
+      const glide = level === 0 ? MathUtils.smootherstep(progress, 0, GLIDE_TO_HOME_SPAN) : 1;
       basePose.position.lerpVectors(orbitCamera.position, home.position, glide);
       basePose.quaternion.slerpQuaternions(orbitCamera.quaternion, home.quaternion, glide);
 
@@ -137,7 +142,7 @@ export function attachInfiniteZoom(options: {
       viewFov = measureCinematicFov(orbitCamera.fov, weight);
       if (weight > 0) {
         map.applyMapPowerToPose(basePose, progress, divePose);
-        blendPoseTowardShot(divePose, options.window.anchor.getWorldPosition(windowCenter), orbitCamera.fov, weight);
+        blendPoseTowardShot(divePose, options.window.anchor.getWorldPosition(windowCenter), orbitCamera.fov, progress);
         map.applyMapPowerToPose(divePose, -progress, basePose);
       }
 
@@ -174,6 +179,7 @@ export function attachInfiniteZoom(options: {
     }),
     jumpToZoom(level) {
       zoom = zoomTarget = Math.max(0, level);
+      easedZoom.fill(zoom);
     },
     resize() {
       portal.resize();

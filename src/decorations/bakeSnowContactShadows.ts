@@ -66,16 +66,7 @@ function traceFootprint(context: CanvasRenderingContext2D, corners: THREE.Vector
   context.closePath();
 }
 
-/**
- * Paints the shadows of `footprints` (world meters) into a texture laid over the snow's XZ bounds
- * and sets it as the snow's color map on uv channel 1. `lightCenter` is where the light comes from
- * in XZ (the glowing tree): cast shadows fall away from it.
- */
-export function bakeSnowContactShadows(snow: THREE.Mesh, footprints: ShadowFootprint[], lightCenter: THREE.Vector3): void {
-  const geometry = snow.geometry;
-  geometry.computeBoundingBox();
-  const bounds = geometry.boundingBox!;
-  const span = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z);
+function paintShadowTexture(bounds: THREE.Box3, span: number, footprints: readonly ShadowFootprint[], lightCenter: THREE.Vector3): THREE.CanvasTexture {
   const pixelsPerMeter = TEXTURE_SIZE / span;
   const toPixel = (p: THREE.Vector3): [number, number] => [(p.x - bounds.min.x) * pixelsPerMeter, (p.z - bounds.min.z) * pixelsPerMeter];
 
@@ -120,6 +111,34 @@ export function bakeSnowContactShadows(snow: THREE.Mesh, footprints: ShadowFootp
   texture.flipY = false;
   texture.channel = 1;
   texture.anisotropy = 4;
+  return texture;
+}
+
+/** Shadows of things that come and go: multiplied in at `strength`, over the permanent ones. */
+function addFadingShadows(material: THREE.Material, texture: THREE.Texture): (strength: number) => void {
+  const strength: THREE.IUniform<number> = { value: 0 };
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.fadingShadows = { value: texture };
+    shader.uniforms.fadingStrength = strength;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform sampler2D fadingShadows;\nuniform float fadingStrength;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.rgb *= mix(vec3(1.0), texture2D(fadingShadows, vMapUv).rgb, fadingStrength);');
+  };
+  return (value) => {
+    strength.value = value;
+  };
+}
+
+/**
+ * Paints the shadows of `footprints` (world meters) into a texture laid over the snow's XZ bounds
+ * and sets it as the snow's color map on uv channel 1. `lightCenter` is where the light comes from
+ * in XZ (the glowing tree): cast shadows fall away from it. Returns the fader of `fadingFootprints`' shadows.
+ */
+export function bakeSnowContactShadows(snow: THREE.Mesh, footprints: ShadowFootprint[], fadingFootprints: ShadowFootprint[], lightCenter: THREE.Vector3): (strength: number) => void {
+  const geometry = snow.geometry;
+  geometry.computeBoundingBox();
+  const bounds = geometry.boundingBox!;
+  const span = Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z);
   const position = geometry.getAttribute('position');
   const uv1 = new Float32Array(position.count * 2);
   for (let i = 0; i < position.count; i++) {
@@ -128,6 +147,7 @@ export function bakeSnowContactShadows(snow: THREE.Mesh, footprints: ShadowFootp
   }
   geometry.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
   const material = snow.material as THREE.MeshStandardMaterial;
-  material.map = texture;
+  material.map = paintShadowTexture(bounds, span, footprints, lightCenter);
   material.needsUpdate = true;
+  return addFadingShadows(material, paintShadowTexture(bounds, span, fadingFootprints, lightCenter));
 }

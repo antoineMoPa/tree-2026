@@ -1,3 +1,4 @@
+import { FLOOR_WALL_GAP } from '../room/buildRoom';
 import * as THREE from 'three';
 import { createCanvas, sampleFractalNoise, sampleValueNoise } from '../noise';
 
@@ -84,8 +85,8 @@ export function buildFoamSnowPatch(wallX: number, wallZ: number): THREE.Mesh {
       const angle = (segment / SEGMENTS) * Math.PI * 2;
       const radius = computeOutlineRadius(angle) * ratio;
       // Pressed flat against the walls instead of passing through them.
-      const x = Math.max(wallX + 0.004, PATCH_CENTER.x + Math.cos(angle) * radius);
-      const z = Math.max(wallZ + 0.004, PATCH_CENTER.y + Math.sin(angle) * radius);
+      const x = Math.max(wallX + FLOOR_WALL_GAP, PATCH_CENTER.x + Math.cos(angle) * radius);
+      const z = Math.max(wallZ + FLOOR_WALL_GAP, PATCH_CENTER.y + Math.sin(angle) * radius);
       positions.push(x, computeSnowHeight(x, z, ratio), z);
     }
   }

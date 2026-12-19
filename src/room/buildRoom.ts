@@ -41,13 +41,17 @@ const WAINSCOT_HEIGHT = 0.92;
 /** How far the chair rail stands out of the wall: what hides in front of a wall must clear it. */
 export const CHAIR_RAIL_DEPTH = 0.03;
 const BASEBOARD_HEIGHT = 0.17;
+const BASEBOARD_DEPTH = 0.018;
+/** The floor and what lies on it stop here, just under the baseboard: the wall turns see-through in the zoom. */
+export const FLOOR_WALL_GAP = BASEBOARD_DEPTH - 0.001;
 const PANEL_TARGET_WIDTH = 0.72;
 
 function buildFloorMesh(layout: RoomLayout): Mesh {
   const textures = paintFloorTextures();
-  const geometry = new PlaneGeometry(layout.width, layout.depth);
+  const width = layout.width - FLOOR_WALL_GAP, depth = layout.depth - FLOOR_WALL_GAP;
+  const geometry = new PlaneGeometry(width, depth);
   geometry.rotateX(-Math.PI / 2);
-  const repeat = new Vector2(layout.width / textures.tileWidth, layout.depth / textures.tileLength);
+  const repeat = new Vector2(width / textures.tileWidth, depth / textures.tileLength);
   for (const texture of [textures.color, textures.roughness, textures.bump]) texture.repeat.copy(repeat);
   const material = new MeshStandardMaterial({
     map: textures.color,
@@ -58,7 +62,7 @@ function buildFloorMesh(layout: RoomLayout): Mesh {
     metalness: 0,
   });
   const floor = new Mesh(geometry, material);
-  floor.position.set(layout.leftWallX + layout.width / 2, 0, layout.backWallZ + layout.depth / 2);
+  floor.position.set(layout.leftWallX + FLOOR_WALL_GAP + width / 2, 0, layout.backWallZ + FLOOR_WALL_GAP + depth / 2);
   floor.receiveShadow = true;
   floor.name = 'floor';
   return floor;
@@ -153,7 +157,7 @@ export function buildTrimGeometry(length: number, wallHeight: number, corners: W
     parts.push(box.toNonIndexed());
   };
   // Baseboard with a small cap bead.
-  addBox(length, BASEBOARD_HEIGHT, 0.018, 0, BASEBOARD_HEIGHT / 2);
+  addBox(length, BASEBOARD_HEIGHT, BASEBOARD_DEPTH, 0, BASEBOARD_HEIGHT / 2);
   addBox(length, 0.014, 0.024, 0, BASEBOARD_HEIGHT);
   // Crown molding (stepped).
   addBox(length, 0.09, 0.03, 0, wallHeight - 0.045);

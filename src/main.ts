@@ -22,6 +22,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildContactShadow, buildRoom, CHAIR_RAIL_DEPTH, buildTreeStand, DEFAULT_ROOM_LAYOUT } from './room/buildRoom';
 import { buildBarkMesh } from './tree/buildBarkMesh';
+import { skipUnlitPointLights } from './lighting/skipUnlitPointLights';
+import { bakeLightsIntoNeedles } from './tree/bakeLightsIntoNeedles';
 import { buildNeedleMesh, NEEDLE_DENSITY_PRESETS } from './tree/buildNeedleMesh';
 import { DEFAULT_TREE_SHAPE, generateTreeSkeleton, type TreeSkeleton } from './tree/generateTreeSkeleton';
 import { buildTreeLightString } from './decorations/buildTreeLightString';
@@ -45,7 +47,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { attachInfiniteZoom, type InfiniteZoom } from './infiniteZoom/attachInfiniteZoom';
 import { loadRockiesPanorama } from './atmosphere/loadRockiesPanorama';
 import { buildWinterOutdoors, type WinterOutdoors } from './atmosphere/buildWinterOutdoors';
-import { lightEveryLayer, moveToLayer, ROOM_LAYER } from './atmosphere/sceneLayers';
+import { buildDissolvingWalls, lightEveryLayer, moveToLayer, ROOM_LAYER } from './atmosphere/sceneLayers';
 import { WinterScenePass } from './atmosphere/winterScenePass';
 import { WARM_LIGHT } from './decorations/assets/materials';
 
@@ -111,7 +113,7 @@ function addLights(scene: Scene): (daylight: number) => void {
   };
 }
 
-function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; skeleton: TreeSkeleton } {
+function buildTree(quality: QualityLevel): { tree: Group; needles: ReturnType<typeof buildNeedleMesh>['mesh']; needleCount: number; skeleton: TreeSkeleton } {
   // Keep twig axes a needle's length (plus trim depth) away from the walls so needles don't poke through.
   const needleMargin = 0.06; // also clears the chair rail and baseboard
   const skeleton = generateTreeSkeleton(7, {
@@ -121,20 +123,20 @@ function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; s
       minZ: DEFAULT_ROOM_LAYOUT.backWallZ + needleMargin,
     },
   });
-  const needles = buildNeedleMesh(skeleton, NEEDLE_DENSITY_PRESETS[quality]);
+  const { mesh: needles, needleCount } = buildNeedleMesh(skeleton, NEEDLE_DENSITY_PRESETS[quality]);
   const tree = new Group();
   tree.add(buildBarkMesh(skeleton), needles);
   tree.position.y = 0.11; // trunk base sits inside the stand
   tree.name = 'tree';
-  return { tree, needleCount: needles.count, skeleton };
+  return { tree, needles, needleCount, skeleton };
 }
 
-/** HDR render target with MSAA, then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
-function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoom, outdoors: WinterOutdoors, lightScene: (daylight: number) => void): { composer: EffectComposer; bloom: UnrealBloomPass; scenePass: WinterScenePass } {
+/** The scene (its pass antialiases it), then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
+function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoom, outdoors: WinterOutdoors, followDive: (daylight: number, progress: number) => void, fadeWalls: (opacity: number) => void): { composer: EffectComposer; bloom: UnrealBloomPass; scenePass: WinterScenePass } {
   const size = renderer.getDrawingBufferSize(new Vector2());
-  const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
+  const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  const scenePass = new WinterScenePass(scene, zoom.viewCamera, zoom.readViewState, outdoors, lightScene);
+  const scenePass = new WinterScenePass(scene, zoom.viewCamera, zoom.readViewState, outdoors, followDive, fadeWalls);
   composer.addPass(scenePass);
   const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.5, 0.35, 1.0);
   composer.addPass(bloom);
@@ -145,6 +147,7 @@ function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoo
 }
 
 function startApp(rockies: Texture): void {
+  skipUnlitPointLights();
   const startTime = performance.now();
   const quality = QUALITY;
   const renderer = createRenderer();
@@ -181,7 +184,7 @@ function startApp(rockies: Texture): void {
   const room = buildRoom();
   scene.add(room.group, buildTreeStand(), buildContactShadow());
   recordTiming('room');
-  const { tree, needleCount, skeleton } = buildTree(quality);
+  const { tree, needles, needleCount, skeleton } = buildTree(quality);
   recordTiming('tree');
   scene.add(tree);
 
@@ -192,6 +195,7 @@ function startApp(rockies: Texture): void {
   const decorations = hangDecorationsOnTree(skeleton, carouselClearance);
   const lightString = buildTreeLightString(skeleton);
   tree.add(decorations.group, lightString.group, carousel.group);
+  bakeLightsIntoNeedles(needles, lightString.fillLights);
   animators.push(carousel.animate);
   const village = buildUnderTreeVillage(renderer, DEFAULT_ROOM_LAYOUT.leftWallX, DEFAULT_ROOM_LAYOUT.backWallZ);
   scene.add(village.group);
@@ -212,6 +216,8 @@ function startApp(rockies: Texture): void {
   scene.add(buildChimneyBreast(DEFAULT_ROOM_LAYOUT, breast), fireplace.group);
   // The zoom dissolves the walls into the winter outdoors; floor, tree, village and fireplace stay.
   moveToLayer(room.walls, ROOM_LAYER);
+  const dissolvingWalls = buildDissolvingWalls(room.walls);
+  room.group.add(dissolvingWalls.group);
   animators.push(fireplace.animate);
   recordTiming('fireplace');
   const outdoors = buildWinterOutdoors(rockies, DEFAULT_ROOM_LAYOUT);
@@ -228,7 +234,10 @@ function startApp(rockies: Texture): void {
   });
   const viewCamera = zoom.viewCamera;
   zoom.renderWindowViews(0);
-  const { composer, bloom, scenePass } = createComposer(renderer, scene, zoom, outdoors, lightScene);
+  const { composer, bloom, scenePass } = createComposer(renderer, scene, zoom, outdoors, (daylight, progress) => {
+    lightScene(daylight);
+    village.followDive(daylight, progress);
+  }, dissolvingWalls.fadeWalls);
   renderer.info.autoReset = false;
   const timer = new Timer();
   // The greeting text reflects and is lit by the scene: snapshot the frame (right after a render,

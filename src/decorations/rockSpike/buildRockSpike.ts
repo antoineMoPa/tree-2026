@@ -8,6 +8,8 @@ import { measureSpikeSurface, type RockSpikeShape } from './shapeRockSpike';
 import { createFoamSnowMaterial } from '../buildFoamSnowPatch';
 import { buildSnowDriftGeometry } from './buildSnowDrift';
 import { addSpikeStaircase } from './addSpikeStaircase';
+import { addStairLights } from './addStairLights';
+import type { ChristmasMaterials } from '../assets/kinds/houseChristmas';
 
 /**
  * A spike of rock that carries a house on its flat top: craggy sides, a carved staircase around it,
@@ -163,7 +165,7 @@ function buildSnowGeometry(shape: RockSpikeShape, grid: SpikeGrid, house: SpikeH
 }
 
 /** Builds the spike under `parent`. The house's ground floor goes at `shape.height`. */
-export function buildRockSpike(kit: PartKit, parent: THREE.Object3D, shape: RockSpikeShape, house: SpikeHouseFootprint, surfaces: HouseSurfaceLibrary): THREE.Group {
+export function buildRockSpike(kit: PartKit, parent: THREE.Object3D, shape: RockSpikeShape, house: SpikeHouseFootprint, surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterials): THREE.Group {
   const spike = new THREE.Group();
   spike.name = 'rock-spike';
   parent.add(spike);
@@ -176,6 +178,7 @@ export function buildRockSpike(kit: PartKit, parent: THREE.Object3D, shape: Rock
   driftSnow.transparent = true; // its rim fades into the ground
   kit.addPart(spike, createStaticFactory(() => buildSnowDriftGeometry(shape)), driftSnow, { name: 'spike_drift', castShadow: false });
   addSpikeStaircase(kit, spike, shape, rock, snow);
+  addStairLights(kit, spike, shape, christmas);
   return spike;
 }
 

@@ -9,7 +9,11 @@ import { ribbonsAsset } from './assets/kinds/ribbons';
 import { WARM_LIGHT } from './assets/materials';
 import { CENTIMETERS_TO_METERS } from './hangDecorationsOnTree';
 import { mergeStaticMeshesByMaterial } from './mergeStaticMeshesByMaterial';
-import { buildFoamSnowPatch, SNOW_PATCH_TOP } from './buildFoamSnowPatch';
+import { GROVE_SWITCH } from '../infiniteZoom/frameCinematicDive';
+import { buildChimneySmoke } from './buildChimneySmoke';
+import { buildSnowyFirs, type FirSpot, type SnowyFirs } from './snowyFirs/buildSnowyFirs';
+import { scatterFirsAroundSpike } from './snowyFirs/scatterFirsAroundSpike';
+import { buildFoamSnowPatch, isOverSnowPatch, SNOW_PATCH_TOP } from './buildFoamSnowPatch';
 import { createHouseSurfaceLibrary, type HouseSurfaceLibrary } from './assets/houseSurfaces/bakeHouseSurfaces';
 import { applyPlanarSurfaceUvs, bakeVertexOcclusion } from './assets/houseSurfaces/finishHouseSurfaces';
 import { createChristmasMaterials, type ChristmasMaterials } from './assets/kinds/houseChristmas';
@@ -68,6 +72,8 @@ const LAMP_SPOTS_CM: ReadonlyArray<readonly [number, number]> = [
 export interface UnderTreeVillage {
   group: THREE.Group;
   portalWindow: OpenHouseWindow;
+  /** Dresses the village for a point of the dive: smoke lit by `daylight`, the whole grove from GROVE_SWITCH on. (0, 0) = the room at rest. */
+  followDive(daylight: number, progress: number): void;
   animate(time: number, delta: number): void;
 }
 
@@ -75,12 +81,14 @@ const LAMP_PARAMS: LampParams = {
   seed: 9, style: 'victorian', height: 8, poleColor: '#1d2420', lightColor: WARM_LIGHT, intensity: 3, wreath: true, garland: false, snow: true,
 };
 
-function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterials): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[]; portalWindow: OpenHouseWindow } {
+function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterials): { group: THREE.Group; animators: Array<(time: number) => void>; footprints: ShadowFootprint[]; portalWindow: OpenHouseWindow; spikeFrame: THREE.Object3D; lightSmoke(daylight: number): void } {
   const kit = new PartKit();
   const houses = kit.root;
   const animators: Array<(time: number) => void> = [];
   let portalWindow: OpenHouseWindow | null = null;
   const footprints: ShadowFootprint[] = [];
+  let spikeFrame: THREE.Object3D | null = null;
+  let flue: THREE.Object3D | null = null;
   for (const spot of HOUSE_SPOTS_CM) {
     const isPortalHouse = spot.seed === PORTAL_HOUSE_SEED;
     const house = new THREE.Group();
@@ -101,7 +109,9 @@ function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterial
       spike.position.copy(house.position);
       spike.rotation.copy(house.rotation);
       houses.add(spike);
-      buildRockSpike(kit, spike, DEFAULT_ROCK_SPIKE, { halfWidth: params.width / 2 + 0.15, halfDepth: params.depth / 2 + 0.15, doorX: built.doorX }, surfaces);
+      buildRockSpike(kit, spike, DEFAULT_ROCK_SPIKE, { halfWidth: params.width / 2 + 0.15, halfDepth: params.depth / 2 + 0.15, doorX: built.doorX }, surfaces, christmas);
+      spikeFrame = spike;
+      flue = built.flue;
       house.position.y = DEFAULT_ROCK_SPIKE.height - HOUSE_BASE_TOP_CM;
       footprints.push({ corners: traceSpikeFoot(spike, DEFAULT_ROCK_SPIKE, houses), height: DEFAULT_ROCK_SPIKE.height });
     } else {
@@ -111,7 +121,46 @@ function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterial
   if (!portalWindow) throw new Error(`House ${PORTAL_HOUSE_SEED} has no open window`);
   // Pane materials keep their identity through batching, so the fireplace flicker still works.
   mergeStaticMeshesByMaterial(houses);
-  return { group: houses, animators, footprints, portalWindow };
+  if (!spikeFrame) throw new Error(`House ${PORTAL_HOUSE_SEED} has no rock spike`);
+  const smoke = buildChimneySmoke();
+  if (flue) (flue as THREE.Object3D).add(smoke.mesh);
+  animators.push(smoke.animate);
+  return { group: houses, animators, footprints, portalWindow, spikeFrame, lightSmoke: smoke.lightSmoke };
+}
+
+/** Firs around the home's rock, wherever the foam is free: off the rails, clear of gifts, lamps and other houses. */
+function buildSpikeFirs(spikeFrame: THREE.Object3D, village: THREE.Object3D, wallX: number, wallZ: number): { firs: SnowyFirs; standing: ShadowFootprint[]; hidden: ShadowFootprint[] } {
+  village.updateMatrixWorld(true);
+  spikeFrame.updateMatrix();
+  const local = new THREE.Vector3(), room = new THREE.Vector3();
+  const obstacles = [
+    ...GIFT_SPOTS_CM.map(({ x, z }) => ({ x, z, clearance: 22 })),
+    ...LAMP_SPOTS_CM.map(([x, z]) => ({ x, z, clearance: 7 })),
+    ...HOUSE_SPOTS_CM.filter(({ seed }) => seed !== PORTAL_HOUSE_SEED).map(({ x, z }) => ({ x, z, clearance: 16 })),
+  ];
+  const isFree = (x: number, z: number): boolean => {
+    local.set(x, 0, z).applyMatrix4(spikeFrame.matrix);
+    const alongStraight = Math.max(0, Math.abs(local.x) - TRACK_STRAIGHT_CM / 2);
+    if (Math.abs(Math.hypot(alongStraight, local.z) - TRACK_RADIUS_CM) < 8) return false;
+    if (obstacles.some((o) => Math.hypot(o.x - local.x, o.z - local.z) < o.clearance)) return false;
+    room.copy(local).applyMatrix4(village.matrixWorld);
+    return isOverSnowPatch(room.x, room.z, wallX, wallZ, 0.07);
+  };
+  const moveToVillage = (spot: FirSpot): FirSpot => {
+    local.set(spot.x, 0, spot.z).applyMatrix4(spikeFrame.matrix);
+    return { ...spot, x: local.x, z: local.z };
+  };
+  const { standing, hidden } = scatterFirsAroundSpike(isFree);
+  const standingSpots = standing.map(moveToVillage), hiddenSpots = hidden.map(moveToVillage);
+  const traceFir = ({ x, z, height }: FirSpot): ShadowFootprint => ({
+    height: height * 0.6,
+    corners: Array.from({ length: 8 }, (_, i) => new THREE.Vector3(x + Math.cos(i * Math.PI / 4) * height * 0.2, 0, z + Math.sin(i * Math.PI / 4) * height * 0.2)),
+  });
+  return {
+    firs: buildSnowyFirs(standingSpots, hiddenSpots),
+    standing: standingSpots.map(traceFir),
+    hidden: hiddenSpots.map(traceFir),
+  };
 }
 
 function buildGifts(): { group: THREE.Group; footprints: ShadowFootprint[] } {
@@ -185,16 +234,24 @@ export function buildUnderTreeVillage(renderer: THREE.WebGLRenderer, wallX: numb
   village.add(buildTrainTunnelHill(trackPath, { start: backCurveStart - 8, end: trackPath.length + 8 }));
   const houses = buildHouses(surfaces, christmas);
   const gifts = buildGifts();
-  village.add(trainKit.root, buildStreetlamps(), houses.group, gifts.group);
+  const grove = buildSpikeFirs(houses.spikeFrame, village, wallX, wallZ);
+  village.add(trainKit.root, buildStreetlamps(), houses.group, gifts.group, grove.firs.mesh);
   scene.updateMatrixWorld(true);
-  bakeSnowContactShadows(snow, [
+  const fadeHiddenFirShadows = bakeSnowContactShadows(snow, [
     ...moveFootprintsToWorld(houses.footprints, houses.group),
     ...moveFootprintsToWorld(gifts.footprints, gifts.group),
-  ], TREE_LIGHT_CENTER);
+    ...moveFootprintsToWorld(grove.standing, village),
+  ], moveFootprintsToWorld(grove.hidden, village), TREE_LIGHT_CENTER);
 
   return {
     group: scene,
     portalWindow: houses.portalWindow,
+    followDive(daylight, progress) {
+      houses.lightSmoke(daylight);
+      const isWhole = progress >= GROVE_SWITCH;
+      grove.firs.showWholeGrove(isWhole);
+      fadeHiddenFirShadows(isWhole ? 1 : 0);
+    },
     animate: (time, delta) => {
       train.animate?.(time, delta);
       for (const animate of houses.animators) animate(time);

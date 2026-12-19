@@ -69,8 +69,9 @@ float measureFlakes(vec2 ray, float viewDepth) {
   return covered;
 }
 
+const float SKY_DEPTH = 1e4;
 float measureViewDepth(float depth) {
-  if (depth >= 1.0) return 1e4;
+  if (depth >= 1.0) return SKY_DEPTH;
   vec4 viewPoint = projectionInverse * vec4(0.0, 0.0, depth * 2.0 - 1.0, 1.0);
   return -viewPoint.z / viewPoint.w;
 }
@@ -87,20 +88,33 @@ float measureFilm(vec2 ray, float viewDepth) {
 }
 
 void main() {
-  vec3 color = texture2D(winterView, vUv).rgb;
-  float depth = texture2D(winterDepth, vUv).r;
+  vec4 view = texture2D(winterView, vUv);
+  vec3 color = view.rgb;
+  // Dissolving walls mark their pixels with a negative alpha: the air treats them as the open sky behind.
+  float wall = clamp(-view.a, 0.0, 1.0);
   vec4 farPoint = projectionInverse * vec4(vUv * 2.0 - 1.0, 0.0, 1.0);
   vec2 ray = farPoint.xy / -farPoint.z;
-  float viewDepth = measureViewDepth(depth);
+  float viewDepth = measureViewDepth(texture2D(winterDepth, vUv).r);
   // Averaged over the pixel's corners: one depth per pixel would speckle the needles against the sky.
   float film = 0.0;
-  for (int i = 0; i < 4; i++) {
-    vec2 corner = vec2(i < 2 ? -0.5 : 0.5, i % 2 == 0 ? -0.5 : 0.5) * 1.5;
-    float cornerDepth = texture2D(winterDepth, vUv + corner / vec2(textureSize(winterDepth, 0))).r;
-    if (cornerDepth < 1.0) film += 0.25 * measureFilm(ray, measureViewDepth(cornerDepth));
+  vec2 reach = 0.75 / vec2(textureSize(winterDepth, 0));
+  vec4 corners = vec4(
+    measureViewDepth(texture2D(winterDepth, vUv + reach * vec2(-1, -1)).r),
+    measureViewDepth(texture2D(winterDepth, vUv + reach * vec2(-1, 1)).r),
+    measureViewDepth(texture2D(winterDepth, vUv + reach * vec2(1, -1)).r),
+    measureViewDepth(texture2D(winterDepth, vUv + reach * vec2(1, 1)).r));
+  float nearest = min(min(corners.x, corners.y), min(corners.z, corners.w));
+  float farthest = max(max(corners.x, corners.y), max(corners.z, corners.w));
+  if (farthest < nearest * 1.03) {
+    // One surface: one sample does. Open sky has no film.
+    if (nearest < SKY_DEPTH) film = measureFilm(ray, dot(corners, vec4(0.25)));
+  } else {
+    for (int i = 0; i < 4; i++) {
+      if (corners[i] < SKY_DEPTH) film += 0.25 * measureFilm(ray, corners[i]);
+    }
   }
-  color = mix(color, HAZE_COLOR, film * airStrength);
-  color = mix(color, vec3(0.93, 0.96, 1.0), measureFlakes(ray, viewDepth) * airStrength);
+  color = mix(color, HAZE_COLOR, film * (1.0 - wall) * airStrength);
+  color = mix(color, vec3(0.93, 0.96, 1.0), measureFlakes(ray, wall > 0.5 ? SKY_DEPTH : viewDepth) * airStrength);
   vec2 corner = (vUv - 0.5) * vec2(1.0, 0.92);
   float edge = smoothstep(0.24, 0.72, length(corner));
   color *= mix(vec3(1.0), vec3(0.17, 0.28, 0.47), edge * 0.85 * airStrength);
