@@ -6,12 +6,13 @@ import {
   HOUSE_WALL_COLORS, ROOF_COLORS, WARM_LIGHT, createGlowMaterial, createGlowPool, createSnowMaterial, createSurfaceMaterial,
 } from '../materials';
 import {
-  createNoiseRelief, createShingleRelief, createSidingRelief,
+  createNoiseRelief, createShingleRelief,
   createWoodGrainRelief, type ReliefFn,
 } from '../relief';
 import type { PartKit } from '../parts';
 import { sampleFractalNoise, type Rng } from '../rng';
 import { defineAsset } from '../types';
+import { addShutterPair, createShutterPaint } from './houseShutters';
 import { addPaperStar } from './houseStar';
 import { addIcicleRow } from './icicles';
 import type { BrickStyle } from '../surface';
@@ -60,12 +61,7 @@ function addWindow(kit: PartKit, parent: THREE.Object3D, w: number, h: number, f
     kit.addPart(g, createBoxFactory(t * 0.5, h, d * 0.6), frame, { position: [0, 0, 0.02] });
     kit.addPart(g, createBoxFactory(w, t * 0.5, d * 0.6), frame, { position: [0, h * 0.1, 0.02] });
   }
-  if (shutters) {
-    for (const s of [-1, 1]) {
-      kit.addPart(g, createBoxFactory(w * 0.5, h * 1.05, 0.06, createSidingRelief(0.12, 0.015)), shutters,
-        { name: 'shutter', position: [s * (w * 0.75 + t), 0, 0.03], rotation: [0, s * rng.range(0, 0.25), 0] });
-    }
-  }
+  if (shutters) addShutterPair(kit, g, rng, w, h, t, shutters);
   return g;
 }
 
@@ -110,7 +106,7 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
     ? createGlowMaterial(lightColor, 2.2, { color: '#1a1410', emissiveMap: roomView })
     : createSurfaceMaterial('#1b2430', 0.1, 0.2);
   const unlitPane = createSurfaceMaterial('#1b2430', 0.1, 0.2);
-  const shutters = rng.chance(0.5) ? surface('louver', rng.pick(['#2f4a3a', '#6b2b2b', '#2c3e57']), 0.7) : null;
+  const shutters = rng.chance(0.5) ? createShutterPaint(rng.pick(['#2d6f38', '#6b2b2b', '#2c3e57'])) : null;
   const christmas = options.christmas ?? createChristmasMaterials(snow, lightColor);
 
   const house = new THREE.Group();

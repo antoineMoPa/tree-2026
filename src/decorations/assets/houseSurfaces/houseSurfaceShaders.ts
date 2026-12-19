@@ -1,9 +1,9 @@
 // Bake shaders for the village houses' surfaces. Each renders one tile of a procedural material
-// (plaster, clapboard, brick, shingles, painted wood, louvers, fieldstone, cliff rock, snow) into albedo,
+// (plaster, clapboard, brick, shingles, painted wood, fieldstone, cliff rock, snow) into albedo,
 // normal and AO/roughness maps that repeat seamlessly. Faces map 1 tile = `domain` cm.
 import { TILED_NOISE } from '../../../fireplace/glsl/noise';
 
-export const HOUSE_SURFACE_KINDS = ['plaster', 'clapboard', 'brick', 'shingle', 'paintedWood', 'louver', 'stone', 'snow', 'planks', 'cliff'] as const;
+export const HOUSE_SURFACE_KINDS = ['plaster', 'clapboard', 'brick', 'shingle', 'paintedWood', 'stone', 'snow', 'planks', 'cliff'] as const;
 export type HouseSurfaceKind = (typeof HOUSE_SURFACE_KINDS)[number];
 
 /** Tile size in cm. Repeating features (boards, bricks, shingles, slats) fit a whole number of times. */
@@ -12,7 +12,6 @@ export function measureSurfaceDomainCm(kind: HouseSurfaceKind, brickCm = 0.45): 
     case 'clapboard': return [3.2, 3.2];
     case 'brick': return [8 * brickCm, 20 * brickCm * (0.22 / 0.52)];
     case 'shingle': return [8 * 0.42, 10 * 0.36];
-    case 'louver': return [4, 36 * 0.11];
     case 'planks': return [12 * 0.28, 4];
     // Trim and walls are what the zoom flies past closest: a smaller tile packs more texels per cm.
     case 'plaster': case 'paintedWood': return [3, 3];
@@ -158,19 +157,6 @@ ${PAINTED_WOOD_FIELD}
 Surface measureSurface(vec2 face) { return measurePaintedWood(face); }
 `;
 
-const LOUVER = /* glsl */`
-${PAINTED_WOOD_FIELD}
-Surface measureSurface(vec2 face) {
-  Surface s = measurePaintedWood(face);
-  float f = fract(face.y / (uDomain.y / 36.0));
-  float shade = mix(0.42, 1.0, smoothstep(0.0, 0.2, f));
-  s.height += 0.03 * f;
-  s.albedo *= shade;
-  s.ao = shade;
-  return s;
-}
-`;
-
 const STONE = /* glsl */`
 Surface measureSurface(vec2 face) {
   vec2 warp = 0.12 * vec2(tiledFbm(face, 2.0), tiledFbm(face + 4.0, 2.0));
@@ -246,7 +232,7 @@ Surface measureSurface(vec2 face) {
 
 const BY_KIND: Record<HouseSurfaceKind, string> = {
   plaster: PLASTER, clapboard: CLAPBOARD, brick: BRICK, shingle: SHINGLE,
-  paintedWood: PAINTED_WOOD, louver: LOUVER, stone: STONE, snow: SNOW, planks: PLANKS, cliff: CLIFF,
+  paintedWood: PAINTED_WOOD, stone: STONE, snow: SNOW, planks: PLANKS, cliff: CLIFF,
 };
 
 const MAIN = /* glsl */`
