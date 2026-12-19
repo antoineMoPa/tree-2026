@@ -317,7 +317,6 @@ function startApp(rockies: Texture): void {
   Object.assign(window, {
     treeReady: true,
     jumpToZoom: zoom.jumpToZoom,
-    readZoomLevel: zoom.readZoomLevel,
     /** Debug: average GPU+CPU time of one full frame, in ms. */
     measureFrameMs: (frames = 30): number => {
       const gl = renderer.getContext();
