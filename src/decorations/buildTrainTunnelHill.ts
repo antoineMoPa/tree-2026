@@ -27,6 +27,10 @@ const PORTAL_HALF_WIDTH = 10;
 const PORTAL_TOP = 13;
 /** Distance (cm) over which the hill ramps down to meet each portal. */
 const END_RAMP = 14;
+/** Height of the lining's floor: over the foam, under the ties (cm). */
+const LINING_FLOOR = 0.06;
+/** Depth (cm) over which the lining goes dark. */
+const LINING_DARKENING = 3.5;
 const LENGTH_STEPS = 90;
 const WIDTH_STEPS = 28;
 
@@ -129,6 +133,49 @@ function buildPortalGeometry(): THREE.ExtrudeGeometry {
   });
 }
 
+/**
+ * The tunnel's inside: the portal's own arch, straight jambs and a floor, swept along the track.
+ * It darkens away from each mouth, so the opening reads as deep without showing the hill's underside.
+ */
+function buildLiningGeometry(path: TrackPath, span: TunnelSpan): THREE.BufferGeometry {
+  const radius = ARCH_WIDTH / 2 + 0.15; // hidden behind the portal's edge
+  const springLine = ARCH_HEIGHT - ARCH_WIDTH / 2;
+  const profile: Array<readonly [number, number]> = [[-radius, LINING_FLOOR]];
+  for (let i = 0; i <= 10; i++) {
+    const angle = Math.PI * (1 - i / 10);
+    profile.push([Math.cos(angle) * radius, springLine + Math.sin(angle) * radius]);
+  }
+  profile.push([radius, LINING_FLOOR], [-radius, LINING_FLOOR]);
+
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+  const mouth = new THREE.Color('#8f9097'), deep = new THREE.Color('#0d0c0c'), color = new THREE.Color();
+  const steps = 60;
+  const length = span.end - span.start - PORTAL_DEPTH;
+  for (let i = 0; i <= steps; i++) {
+    const s = (i / steps) * length;
+    const { point, side } = sampleTrackFrame(path, span.start + PORTAL_DEPTH / 2 + s);
+    color.lerpColors(deep, mouth, Math.exp(-Math.min(s, length - s) / LINING_DARKENING));
+    for (const [d, y] of profile) {
+      positions.push(point.x + side.x * d, y, point.z + side.z * d);
+      colors.push(color.r, color.g, color.b);
+    }
+  }
+  for (let i = 0; i < steps; i++) {
+    for (let j = 0; j < profile.length - 1; j++) {
+      const a = i * profile.length + j, b = a + profile.length;
+      indices.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 /** Cast-concrete look: grey, rough, with faint form-board lines baked into a small texture. */
 function createConcreteMaterial(): THREE.MeshStandardMaterial {
   const canvas = document.createElement('canvas');
@@ -164,15 +211,9 @@ export function buildTrainTunnelHill(path: TrackPath, span: TunnelSpan): THREE.G
   hill.receiveShadow = true;
   group.add(hill);
 
-  // Dark lining inside, so the arches read as deep openings instead of showing the hill's underside.
-  const liningPoints: THREE.Vector3[] = [];
-  for (let i = 0; i <= 40; i++) {
-    const s = span.start + PORTAL_DEPTH + (i / 40) * (span.end - span.start - PORTAL_DEPTH * 2);
-    liningPoints.push(path.pointAt(s, new THREE.Vector3()).setY(ARCH_HEIGHT - ARCH_WIDTH / 2));
-  }
   const lining = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(liningPoints), 80, ARCH_WIDTH / 2 + 0.4, 10, false),
-    new THREE.MeshStandardMaterial({ color: '#221f1c', roughness: 1, side: THREE.BackSide }),
+    buildLiningGeometry(path, span),
+    new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }),
   );
   lining.name = 'tunnel_lining';
   group.add(lining);

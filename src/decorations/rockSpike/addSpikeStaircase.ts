@@ -52,7 +52,7 @@ export function addSpikeStaircase(kit: PartKit, parent: THREE.Object3D, shape: R
       from: measureStairAngle(shape, (i - 0.12) * stepAngle), to: measureStairAngle(shape, (i + 1) * stepAngle + rng.range(0, 0.012)),
       inner: inner - STEP_EMBED, outer, bottom: top - shape.stepRise - 0.35, top,
     };
-    kit.addPart(stairs, createStaticFactory(() => buildCurvedSlab(slab, [3, 1, 3])), stone, { name: 'spike_step' });
+    kit.addPart(stairs, createStaticFactory(() => buildCurvedSlab(slab, [2, 1, 2])), stone, { name: 'spike_step' });
 
     const cap: StepBox = { ...slab, from: measureStairAngle(shape, i * stepAngle), to: measureStairAngle(shape, (i + 0.95) * stepAngle), inner: inner - 0.6, outer: outer - 0.07, bottom: top - 0.04 };
     const shapeSnow = (along: number, out: number): number => {
@@ -62,7 +62,7 @@ export function addSpikeStaircase(kit: PartKit, parent: THREE.Object3D, shape: R
       const lumps = 0.25 * sampleFractalNoise(along * 2 + i * 3.1, out * 3, 0, 2, shape.seed);
       return STEP_SNOW_DEPTH * Math.sqrt(Math.max(0, edge)) * (1 + againstRock + lumps - 0.65 * trodden);
     };
-    kit.addPart(stairs, createStaticFactory(() => buildCurvedSlab(cap, [8, 1, 10], shapeSnow)), snow, { name: 'spike_step_snow' });
+    kit.addPart(stairs, createStaticFactory(() => buildCurvedSlab(cap, [6, 1, 6], shapeSnow)), snow, { name: 'spike_step_snow' });
   }
   applyPlanarSurfaceUvs(stairs);
 }

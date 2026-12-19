@@ -1,6 +1,9 @@
 import { Color, PerspectiveCamera, Plane, Quaternion, Vector2, Vector3, type Scene, type Texture, type WebGLRenderer } from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { OpenHouseWindow } from '../decorations/assets/kinds/house';
+import { ROOM_LAYER } from '../atmosphere/sceneLayers';
+import type { WinterViewState } from '../atmosphere/winterScenePass';
+import { blendPoseTowardShot, measureCinematicFov, measureCinematicWeight } from './frameCinematicDive';
 import { createSelfSimilarMap, type CameraPose, type SelfSimilarMap } from './selfSimilarMap';
 import { clipCameraNearPlaneToPlane, createWindowPortal, type ScreenRect } from './windowPortal';
 
@@ -19,6 +22,8 @@ export interface InfiniteZoom {
   resize(): void;
   /** Current zoom level: 0 at rest, +1 per window. */
   readZoomLevel(): number;
+  /** Where `viewCamera` stands between the room it is in and the window ahead. */
+  readViewState(): WinterViewState;
   /** Debug: sets the zoom level at once (no easing). */
   jumpToZoom(level: number): void;
 }
@@ -38,6 +43,11 @@ function copyPose(camera: PerspectiveCamera): CameraPose {
 function easeInOut(x: number): number {
   const t = Math.min(Math.max(x, 0), 1);
   return t * t * (3 - 2 * t);
+}
+
+/** Full while the house stands in daylight; gone at rest and at the window, where the room must look like itself. */
+function measureLampGlow(progress: number): number {
+  return easeInOut((progress - 0.08) / 0.26) * (1 - easeInOut((progress - 0.66) / 0.28));
 }
 
 function readWheelPixels(event: WheelEvent): number {
@@ -83,6 +93,12 @@ export function attachInfiniteZoom(options: {
 
   const viewCamera = new PerspectiveCamera();
   const levelCameras = [new PerspectiveCamera(), new PerspectiveCamera()];
+  // Rooms seen through a window, like the one at rest, show their walls.
+  for (const camera of [viewCamera, ...levelCameras]) camera.layers.enable(ROOM_LAYER);
+  let viewProgress = 0;
+  let viewFov = orbitCamera.fov;
+  const divePose: CameraPose = { position: new Vector3(), quaternion: new Quaternion() };
+  const windowCenter = new Vector3();
   const basePose: CameraPose = { position: new Vector3(), quaternion: new Quaternion() };
   const clipPlane = new Plane();
   const bufferSize = new Vector2();
@@ -92,7 +108,7 @@ export function attachInfiniteZoom(options: {
     const power = progress - depth;
     map.applyMapPowerToPose(basePose, power, camera);
     const scale = map.scale ** power;
-    camera.fov = orbitCamera.fov;
+    camera.fov = viewFov;
     camera.aspect = orbitCamera.aspect;
     camera.near = baseNear * Math.min(1, scale);
     camera.far = baseFar * Math.max(1, scale);
@@ -116,10 +132,20 @@ export function attachInfiniteZoom(options: {
       basePose.position.lerpVectors(orbitCamera.position, home.position, glide);
       basePose.quaternion.slerpQuaternions(orbitCamera.quaternion, home.quaternion, glide);
 
+      // The shot is framed in this room, then carried back to the base pose, so views behind the window follow it.
+      const weight = measureCinematicWeight(progress);
+      viewFov = measureCinematicFov(orbitCamera.fov, weight);
+      if (weight > 0) {
+        map.applyMapPowerToPose(basePose, progress, divePose);
+        blendPoseTowardShot(divePose, options.window.anchor.getWorldPosition(windowCenter), orbitCamera.fov, weight);
+        map.applyMapPowerToPose(divePose, -progress, basePose);
+      }
+
       // Once the window fills the view, render straight from the room behind it.
       let depth = 0;
       while (depth < 2 && portal.isViewFilledByWindow(placeCameraAtDepth(viewCamera, progress, depth))) depth++;
       placeCameraAtDepth(viewCamera, progress, depth);
+      viewProgress = progress - depth;
 
       const size = renderer.getDrawingBufferSize(bufferSize);
       const fullScreen: ScreenRect = { x: 0, y: 0, width: size.x, height: size.y };
@@ -138,9 +164,14 @@ export function attachInfiniteZoom(options: {
         portal.showInWindow(farView);
         nearView = portal.renderViewIntoSlot(scene, nearCamera, 0, nearRect);
       }
-      portal.showInWindow(nearView);
+      portal.showInWindow(nearView, measureLampGlow(viewProgress));
     },
     readZoomLevel: () => zoom,
+    readViewState: () => ({
+      progress: viewProgress,
+      focusDistance: viewCamera.position.distanceTo(options.window.anchor.getWorldPosition(new Vector3())),
+      diveLog: -viewProgress * Math.log(map.scale),
+    }),
     jumpToZoom(level) {
       zoom = zoomTarget = Math.max(0, level);
     },

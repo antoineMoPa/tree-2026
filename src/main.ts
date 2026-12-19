@@ -13,13 +13,14 @@ import {
   Timer,
   HalfFloatType,
   Vector2,
+  type Texture,
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { buildContactShadow, buildRoom, buildTreeStand, DEFAULT_ROOM_LAYOUT } from './room/buildRoom';
+import { buildContactShadow, buildRoom, CHAIR_RAIL_DEPTH, buildTreeStand, DEFAULT_ROOM_LAYOUT } from './room/buildRoom';
 import { buildBarkMesh } from './tree/buildBarkMesh';
 import { buildNeedleMesh, NEEDLE_DENSITY_PRESETS } from './tree/buildNeedleMesh';
 import { DEFAULT_TREE_SHAPE, generateTreeSkeleton, type TreeSkeleton } from './tree/generateTreeSkeleton';
@@ -40,9 +41,12 @@ import { buildFireplace, FIREPLACE_CUTOUT } from './fireplace/buildFireplace';
 import { buildChimneyBreast } from './room/buildChimneyBreast';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { attachInfiniteZoom } from './infiniteZoom/attachInfiniteZoom';
+import { attachInfiniteZoom, type InfiniteZoom } from './infiniteZoom/attachInfiniteZoom';
+import { loadRockiesPanorama } from './atmosphere/loadRockiesPanorama';
+import { buildWinterOutdoors, type WinterOutdoors } from './atmosphere/buildWinterOutdoors';
+import { lightEveryLayer, moveToLayer, ROOM_LAYER } from './atmosphere/sceneLayers';
+import { WinterScenePass } from './atmosphere/winterScenePass';
 import { WARM_LIGHT } from './decorations/assets/materials';
 
 type QualityLevel = keyof typeof NEEDLE_DENSITY_PRESETS;
@@ -63,9 +67,11 @@ function createRenderer(): WebGLRenderer {
   return renderer;
 }
 
-function addLights(scene: Scene): void {
+/** Lights the room at night. Returns a dimmer from night (0) to soft winter daylight (1), for the outdoor view. */
+function addLights(scene: Scene): (daylight: number) => void {
   // Night: a faint cool ambient, the tree's own lights do the rest.
-  scene.add(new HemisphereLight(new Color('#33405e'), new Color('#120c08'), 0.14));
+  const ambient = new HemisphereLight(new Color('#33405e'), new Color('#120c08'), 0.14);
+  scene.add(ambient);
 
   // Dim warm lamp from the front-right; still throws the tree's shadow on the corner.
   const key = new SpotLight(new Color('#ffb070'), 10, 0, 0.6, 0.85, 2);
@@ -89,6 +95,20 @@ function addLights(scene: Scene): void {
   const rim = new DirectionalLight(new Color('#ffe2bd'), 0.12);
   rim.position.set(3, 2.5, -0.4);
   scene.add(rim);
+
+  // Same lights, other values: adding lights would recompile every material.
+  const night = { sky: ambient.color.clone(), ground: ambient.groundColor.clone(), ambient: 0.14, key: 10, fill: 0.16, rim: 0.12, environment: 0.05 };
+  const winter = { sky: new Color('#b9d2f2'), ground: new Color('#8ea3bd'), ambient: 1.25, key: 7, fill: 0.5, rim: 0.35, environment: 0.16 };
+  return (daylight) => {
+    const mix = (from: number, to: number): number => from + (to - from) * daylight;
+    ambient.color.lerpColors(night.sky, winter.sky, daylight);
+    ambient.groundColor.lerpColors(night.ground, winter.ground, daylight);
+    ambient.intensity = mix(night.ambient, winter.ambient);
+    key.intensity = mix(night.key, winter.key);
+    fill.intensity = mix(night.fill, winter.fill);
+    rim.intensity = mix(night.rim, winter.rim);
+    scene.environmentIntensity = mix(night.environment, winter.environment);
+  };
 }
 
 function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; skeleton: TreeSkeleton } {
@@ -110,18 +130,21 @@ function buildTree(quality: QualityLevel): { tree: Group; needleCount: number; s
 }
 
 /** HDR render target with MSAA, then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
-function createComposer(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): { composer: EffectComposer; bloom: UnrealBloomPass } {
+function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoom, outdoors: WinterOutdoors, lightScene: (daylight: number) => void): { composer: EffectComposer; bloom: UnrealBloomPass; scenePass: WinterScenePass } {
   const size = renderer.getDrawingBufferSize(new Vector2());
   const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType, samples: 4 });
   const composer = new EffectComposer(renderer, target);
-  composer.addPass(new RenderPass(scene, camera));
+  const scenePass = new WinterScenePass(scene, zoom.viewCamera, zoom.readViewState, outdoors, lightScene);
+  composer.addPass(scenePass);
   const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.5, 0.35, 1.0);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { composer, bloom };
+  // A composer given its own target counts the pixel ratio twice until it is sized: buffers came out 2x too large on retina.
+  composer.setSize(window.innerWidth, window.innerHeight);
+  return { composer, bloom, scenePass };
 }
 
-function startApp(): void {
+function startApp(rockies: Texture): void {
   const startTime = performance.now();
   const quality = QUALITY;
   const renderer = createRenderer();
@@ -147,7 +170,7 @@ function startApp(): void {
   controls.maxAzimuthAngle = 1.52;
   controls.update();
 
-  addLights(scene);
+  const lightScene = addLights(scene);
   let mark = performance.now();
   const timings: string[] = [];
   const recordTiming = (label: string): void => {
@@ -155,7 +178,8 @@ function startApp(): void {
     timings.push(`${label} ${Math.round(now - mark)}ms`);
     mark = now;
   };
-  scene.add(buildRoom(), buildTreeStand(), buildContactShadow());
+  const room = buildRoom();
+  scene.add(room.group, buildTreeStand(), buildContactShadow());
   recordTiming('room');
   const { tree, needleCount, skeleton } = buildTree(quality);
   recordTiming('tree');
@@ -179,14 +203,21 @@ function startApp(): void {
   animators.push(fallingSnow.animate);
   recordTiming(`decorations (${decorations.drawCallsBefore} meshes → ${decorations.drawCallsAfter} batches, ${lightString.bulbCount} bulbs)`);
   // Chimney breast on the back wall, right of the tree, clear of the snow patch.
-  const breast = { centerX: 2.6, width: 2.0, depth: FIREPLACE_CUTOUT.minimumBreastDepth, opening: FIREPLACE_CUTOUT.opening };
+  // Deep enough that the back wall's chair rail doesn't poke through the firebox.
+  const breast = { centerX: 2.6, width: 2.0, depth: FIREPLACE_CUTOUT.minimumBreastDepth + CHAIR_RAIL_DEPTH + 0.005, opening: FIREPLACE_CUTOUT.opening };
   const fireplace = buildFireplace(renderer, {
     frontCenter: new Vector3(breast.centerX, 0, DEFAULT_ROOM_LAYOUT.backWallZ + breast.depth),
     rotationY: 0,
   });
   scene.add(buildChimneyBreast(DEFAULT_ROOM_LAYOUT, breast), fireplace.group);
+  // The zoom dissolves the walls into the winter outdoors; floor, tree, village and fireplace stay.
+  moveToLayer(room.walls, ROOM_LAYER);
   animators.push(fireplace.animate);
   recordTiming('fireplace');
+  const outdoors = buildWinterOutdoors(rockies, DEFAULT_ROOM_LAYOUT);
+  scene.add(outdoors.group);
+  recordTiming('winter outdoors');
+  lightEveryLayer(scene); // once the tree's and lamps' lights are in too
   // Static scene: shadow maps render once, after everything that casts is in place.
   renderer.shadowMap.needsUpdate = true;
 
@@ -197,7 +228,7 @@ function startApp(): void {
   });
   const viewCamera = zoom.viewCamera;
   zoom.renderWindowViews(0);
-  const { composer, bloom } = createComposer(renderer, scene, viewCamera);
+  const { composer, bloom, scenePass } = createComposer(renderer, scene, zoom, outdoors, lightScene);
   renderer.info.autoReset = false;
   const timer = new Timer();
   // The greeting text reflects and is lit by the scene: snapshot the frame (right after a render,
@@ -259,6 +290,8 @@ function startApp(): void {
     requestSceneCaptureWhenStill();
   });
 
+  scenePass.preloadWinterView(renderer);
+  recordTiming('winter preload');
   composer.render(0);
   captureSceneForTextLighting();
   recordTiming('first frame');
@@ -312,4 +345,5 @@ function hideLoadingSpinner(): void {
 }
 
 // Let the browser paint the spinner before the (synchronous) scene build blocks the main thread.
-requestAnimationFrame(() => setTimeout(startApp, 0));
+const rockiesLoad = loadRockiesPanorama();
+requestAnimationFrame(() => setTimeout(async () => startApp(await rockiesLoad), 0));

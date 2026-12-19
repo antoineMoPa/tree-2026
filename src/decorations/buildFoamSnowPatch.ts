@@ -36,7 +36,9 @@ function computeSnowHeight(x: number, z: number, edgeRatio: number): number {
 }
 
 /** Tileable-enough fiber noise for the bump map: the batting's fine, fuzzy surface. */
+let foamFiberTexture: THREE.CanvasTexture | null = null;
 function paintFoamFiberTexture(): THREE.CanvasTexture {
+  if (foamFiberTexture) return foamFiberTexture;
   const size = 256;
   const { canvas, context } = createCanvas(size, size);
   const image = context.createImageData(size, size);
@@ -54,6 +56,7 @@ function paintFoamFiberTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
   texture.colorSpace = THREE.NoColorSpace;
+  foamFiberTexture = texture;
   return texture;
 }
 

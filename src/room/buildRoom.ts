@@ -38,6 +38,8 @@ export const DEFAULT_ROOM_LAYOUT: RoomLayout = {
 };
 
 const WAINSCOT_HEIGHT = 0.92;
+/** How far the chair rail stands out of the wall: what hides in front of a wall must clear it. */
+export const CHAIR_RAIL_DEPTH = 0.03;
 const BASEBOARD_HEIGHT = 0.17;
 const PANEL_TARGET_WIDTH = 0.72;
 
@@ -159,7 +161,7 @@ export function buildTrimGeometry(length: number, wallHeight: number, corners: W
   if (options.wainscot) {
     // Chair rail: it only continues around an outside corner if the next wall has wainscot too.
     addBox(length, 0.05, 0.022, 0, WAINSCOT_HEIGHT, false);
-    addBox(length, 0.016, 0.03, 0, WAINSCOT_HEIGHT + 0.022, false);
+    addBox(length, 0.016, CHAIR_RAIL_DEPTH, 0, WAINSCOT_HEIGHT + 0.022, false);
     parts.push(...buildPanelFrames(length));
   }
   const merged = mergeGeometries(parts);
@@ -299,9 +301,10 @@ export function buildContactShadow(): Mesh {
   return shadow;
 }
 
-export function buildRoom(layout: RoomLayout = DEFAULT_ROOM_LAYOUT): Group {
+export function buildRoom(layout: RoomLayout = DEFAULT_ROOM_LAYOUT): { group: Group; walls: Group } {
   const room = new Group();
-  room.add(buildFloorMesh(layout), buildWalls(layout));
+  const walls = buildWalls(layout);
+  room.add(buildFloorMesh(layout), walls);
   room.name = 'room';
-  return room;
+  return { group: room, walls };
 }

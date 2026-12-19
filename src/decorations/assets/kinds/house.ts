@@ -224,8 +224,12 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   kit.addPart(body, createBoxFactory(1.6, 0.2, 0.5), stone, { name: 'doorstep', position: [doorX, 0.4, D / 2 + 0.25] });
   // Little snowy firs at the front corners of the base plate.
   for (const sx of [-1, 1]) {
+    if (options.perched && sx < 0) {
+      rng.next(); // no room for it on the rock; the rest of the house keeps its random sequence
+      continue;
+    }
     const fir = new THREE.Group();
-    if (options.perched) fir.position.set(sx * (W / 2 + 0.75), 0.05, sx > 0 ? -D / 2 + 0.4 : D / 2 + 0.2);
+    if (options.perched) fir.position.set(sx * (W / 2 + 0.75), 0.05, -D / 2 + 0.4);
     else fir.position.set(sx * (W / 2 + 1.0), 0.15, D / 2 + 1.35);
     body.add(fir);
     addLittleFir(kit, fir, rng, christmas, sx > 0 ? 2.6 : 2.0);

@@ -5,7 +5,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build && node scripts/inline-build.mjs",
     "typecheck": "tsc --noEmit",
-    "shot": "node scripts/screenshot.mjs"
+    "shot": "node scripts/screenshot.mjs",
+    "bake:rockies": "node scripts/bake-rockies.mjs"
   },
   "dependencies": {
     "@fontsource/lora": "^5.3.1",

@@ -23,8 +23,11 @@ export interface WindowPortal {
   isViewFilledByWindow(camera: PerspectiveCamera): boolean;
   /** Draws `camera`'s view into the portal's target number `slot` (0 or 1), only inside `rect`. */
   renderViewIntoSlot(scene: Scene, camera: PerspectiveCamera, slot: number, rect: ScreenRect): Texture;
-  /** What the window shows in the next render: a view texture, or its warm glow when null. */
-  showInWindow(view: Texture | null): void;
+  /**
+   * What the window shows in the next render: a view texture, or its warm glow when null.
+   * `lampGlow` (0..1) opens up the dim room behind it, as lit windows look from daylight.
+   */
+  showInWindow(view: Texture | null, lampGlow?: number): void;
   /** Follows the drawing buffer size. */
   resize(): void;
 }
@@ -39,8 +42,13 @@ uniform sampler2D view;
 uniform vec2 viewSize;
 uniform bool hasView;
 uniform vec3 glow;
+uniform float lampGlow;
 void main() {
-  gl_FragColor = vec4(hasView ? texture2D(view, gl_FragCoord.xy / viewSize).rgb : glow, 1.0);
+  vec3 room = hasView ? texture2D(view, gl_FragCoord.xy / viewSize).rgb : glow;
+  // Lifts shadows a lot and flames hardly, so the fire doesn't flood the bloom.
+  vec3 lifted = room * 4.5 + vec3(0.06, 0.026, 0.008);
+  lifted = 1.5 * lifted / (1.5 + lifted);
+  gl_FragColor = vec4(mix(room, max(room, lifted), lampGlow), 1.0);
 }`;
 
 /**
@@ -83,6 +91,7 @@ export function createWindowPortal(
       viewSize: { value: bufferSize.clone() },
       hasView: { value: false },
       glow: { value: glowColor },
+      lampGlow: { value: 0 },
     },
   });
   const mesh = new Mesh(new PlaneGeometry(size.width, size.height), material);
@@ -144,7 +153,8 @@ export function createWindowPortal(
       renderer.setRenderTarget(null);
       return target.texture;
     },
-    showInWindow(view) {
+    showInWindow(view, lampGlow = 0) {
+      material.uniforms.lampGlow!.value = lampGlow;
       material.uniforms.view!.value = view;
       material.uniforms.hasView!.value = view !== null;
     },

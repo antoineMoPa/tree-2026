@@ -5,6 +5,8 @@ import type { HouseSurfaceLibrary } from '../assets/houseSurfaces/bakeHouseSurfa
 import { readSurfaceDomain } from '../assets/houseSurfaces/bakeHouseSurfaces';
 import { createStaticFactory } from '../assets/geometry';
 import { measureSpikeSurface, type RockSpikeShape } from './shapeRockSpike';
+import { createFoamSnowMaterial } from '../buildFoamSnowPatch';
+import { buildSnowDriftGeometry } from './buildSnowDrift';
 import { addSpikeStaircase } from './addSpikeStaircase';
 
 /**
@@ -12,9 +14,9 @@ import { addSpikeStaircase } from './addSpikeStaircase';
  * and snow lying wherever the rock is flat enough to hold it. Units: cm, y = 0 at the ground.
  */
 
-const ANGLE_STEPS = 220;
-const HEIGHT_STEPS = 150;
-const TOP_RINGS = 26;
+const ANGLE_STEPS = 160;
+const HEIGHT_STEPS = 110;
+const TOP_RINGS = 16;
 const ROW = ANGLE_STEPS + 1;
 /** Depth of undisturbed snow on a flat ledge (cm). */
 const SNOW_DEPTH = 0.36;
@@ -54,12 +56,12 @@ function sampleSpikeGrid(shape: RockSpikeShape): SpikeGrid {
   return { rows, positions, underStairs };
 }
 
-function buildGridGeometry(rows: number, positions: Float32Array): THREE.BufferGeometry {
+function buildGridGeometry(rows: number, positions: Float32Array, isVisible: (vertex: number) => boolean = () => true): THREE.BufferGeometry {
   const indices: number[] = [];
   for (let row = 0; row < rows - 1; row++) {
     for (let column = 0; column < ANGLE_STEPS; column++) {
       const a = row * ROW + column, b = a + 1, c = a + ROW, d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      if ([a, b, c, d].some(isVisible)) indices.push(a, b, c, b, d, c);
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -89,10 +91,10 @@ function computeRecessOcclusion(grid: SpikeGrid): Float32Array {
     for (let column = 0; column < ROW; column++) {
       const radius = readRadius(row, column);
       let cover = 0;
-      for (const offset of [-9, -5, -2, 2, 5, 9, 14]) {
+      for (const offset of [-7, -4, -2, 2, 4, 7, 10]) {
         const near = row + offset;
         if (near < 0 || near > HEIGHT_STEPS) continue;
-        const slope = Math.max(0, readRadius(near, column) - radius) / (Math.abs(offset) * 0.15);
+        const slope = Math.max(0, readRadius(near, column) - radius) / (Math.abs(offset) * 0.2);
         cover += (slope / (1 + slope)) * (offset > 0 ? 1.3 : 0.7);
       }
       const light = 1 - 0.65 * Math.min(1, cover / 4);
@@ -139,11 +141,13 @@ function buildSnowGeometry(shape: RockSpikeShape, grid: SpikeGrid, house: SpikeH
   const count = grid.rows * ROW;
   const positions = new Float32Array(count * 3);
   const uv = new Float32Array(count * 2);
+  const holdsSnow = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     const x = grid.positions[i * 3]!, y = grid.positions[i * 3 + 1]!, z = grid.positions[i * 3 + 2]!;
     const onTop = Math.floor(i / ROW) > HEIGHT_STEPS;
     const patchy = 0.12 * sampleFractalNoise(x * 0.8, y * 0.8, z * 0.8, 2, shape.seed + 31);
     const hold = onTop ? 1 : THREE.MathUtils.smoothstep(normal.getY(i) + patchy, 0.42, 0.75) * (1 - grid.underStairs[i]!);
+    holdsSnow[i] = hold > 0 ? 1 : 0;
     const depth = onTop ? measureTopSnowDepth(shape, house, x, z) : SNOW_DEPTH;
     const lumps = 1 + 0.25 * sampleFractalNoise(x * 0.9, y * 0.9, z * 0.9, 2, shape.seed + 41);
     const lift = depth * lumps * hold;
@@ -153,7 +157,7 @@ function buildSnowGeometry(shape: RockSpikeShape, grid: SpikeGrid, house: SpikeH
     uv.set([x / domain[0], (z + y) / domain[1]], i * 2);
   }
   rock.dispose();
-  const geometry = buildGridGeometry(grid.rows, positions);
+  const geometry = buildGridGeometry(grid.rows, positions, (vertex) => holdsSnow[vertex] === 1);
   geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   return geometry;
 }
@@ -168,6 +172,9 @@ export function buildRockSpike(kit: PartKit, parent: THREE.Object3D, shape: Rock
   const grid = sampleSpikeGrid(shape);
   kit.addPart(spike, createStaticFactory(() => buildRockGeometry(shape, grid, readSurfaceDomain(rock)!)), rock, { name: 'spike_rock' });
   kit.addPart(spike, createStaticFactory(() => buildSnowGeometry(shape, grid, house, readSurfaceDomain(snow)!)), snow, { name: 'spike_snow' });
+  const driftSnow = createFoamSnowMaterial(true);
+  driftSnow.transparent = true; // its rim fades into the ground
+  kit.addPart(spike, createStaticFactory(() => buildSnowDriftGeometry(shape)), driftSnow, { name: 'spike_drift', castShadow: false });
   addSpikeStaircase(kit, spike, shape, rock, snow);
   return spike;
 }

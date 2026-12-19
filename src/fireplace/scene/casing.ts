@@ -210,7 +210,7 @@ export function buildMetalInsert(materials: CasingMaterials): THREE.Group {
   const outer = FRAME.side;
   const zFront = 0.014;
   group.add(createMetalBlockBetween(v3(OPENING.left - outer, OPENING.top, 0), v3(OPENING.right + outer, FRAME.top, zFront), m, 0.006));
-  group.add(createMetalBlockBetween(v3(OPENING.left - outer, FRAME.bottom, 0), v3(OPENING.right + outer, OPENING.bottom, zFront), m, 0.006));
+  group.add(createMetalBlockBetween(v3(OPENING.left - outer, FRAME.bottom, 0), v3(OPENING.right + outer, OPENING.bottom + 0.006, zFront), m, 0.006));
   group.add(createMetalBlockBetween(v3(OPENING.left - outer, OPENING.bottom, 0), v3(OPENING.left + 0.005, OPENING.top, zFront), m, 0.006));
   group.add(createMetalBlockBetween(v3(OPENING.right - 0.005, OPENING.bottom, 0), v3(OPENING.right + outer, OPENING.top, zFront), m, 0.006));
 
