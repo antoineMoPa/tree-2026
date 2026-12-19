@@ -16,9 +16,13 @@ export interface WinterViewState {
 }
 
 /** Zoom progress over which the room dissolves into the outdoors. */
-const DISSOLVE_SPAN = [0.08, 0.34] as const;
+const DISSOLVE_SPAN = [0.05, 0.29] as const;
 /** The film, flakes and vignette clear as the window nears: behind it waits the clear, warm room. */
 const CLEARING_SPAN = [0.8, 0.95] as const;
+
+/** While the camera climbs over the grove, the mountains sink: close to the home, their peaks stand a quarter below the frame's top. */
+const MOUNTAIN_DROP_SPAN = [0.33, 0.54] as const;
+const MOUNTAIN_DROP = MathUtils.degToRad(7);
 
 const COPY_SHADER = /* glsl */ `
 varying vec2 vUv;
@@ -94,6 +98,7 @@ export class WinterScenePass extends Pass {
     if (dissolve < 1) layers.enable(DISSOLVING_WALLS_LAYER);
     this.fadeWalls(1 - dissolve);
     this.outdoors.fadeSnowfield(dissolve);
+    this.outdoors.lowerMountains(MOUNTAIN_DROP * MathUtils.smootherstep(state.progress, ...MOUNTAIN_DROP_SPAN));
     this.followDive(dissolve, state.progress);
     this.drawScene(renderer);
     this.followDive(0, 0);

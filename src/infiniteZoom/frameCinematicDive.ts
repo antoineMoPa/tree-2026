@@ -7,7 +7,7 @@ import type { CameraPose } from './selfSimilarMap';
  * must stand exactly on the self-similar path for the loop to close.
  */
 
-const EASE_IN = [0.04, 0.37] as const;
+const EASE_IN = [0, 0.32] as const;
 const EASE_OUT = [0.58, 0.94] as const;
 /** The lens at full weight, as a share of the resting field of view. */
 const LONG_LENS = 0.7;
@@ -22,19 +22,26 @@ const CAMERA_ELEVATION = MathUtils.degToRad(6.5);
  * Then the camera tilts down to show it, and climbs back as it nears the house.
  * Each move starts before the last one ends: the camera rolls through its low point without a stop.
  */
-const SINK = [0.05, 0.44] as const;
-const CLIMB = [0.34, 0.66] as const;
-const LOW_ELEVATION = MathUtils.degToRad(-5.9);
-const LOOK_UP = [0.08, 0.46] as const;
-const LOOK_DOWN = [0.32, 0.6] as const;
+const SINK = [0, 0.4] as const;
+const CLIMB = [0.28, 0.55] as const;
+const LOW_ELEVATION = MathUtils.degToRad(-5.6);
+const LOOK_UP = [0.02, 0.42] as const;
+const LOOK_DOWN = [0.27, 0.53] as const;
 /** Zoom progress of the swap. The shot must have its full weight here, or an orbited start could show the snow. */
-export const GROVE_SWITCH = 0.378;
+export const GROVE_SWITCH = 0.33;
 /**
  * How far above the window the lens aims, as a share of the half view. Looking up: the frame's bottom edge lies
  * three quarters up the hill. After that: the hill's top stays in view, and the roof too.
  */
-const AIM_ABOVE_LOOKING_UP = 0.76;
-const AIM_ABOVE = 0.05;
+const AIM_ABOVE_LOOKING_UP = 0.9;
+const AIM_ABOVE = 0;
+/**
+ * After the climb the camera hangs back, so the whole hill stands in the frame down to its foot, the forest around it.
+ * Then it makes up the distance on the way in. Share added to its distance from the window.
+ */
+const HANG_BACK = [0.27, 0.5] as const;
+const CATCH_UP = [0.46, 0.76] as const;
+const HANG_BACK_DISTANCE = 0.5;
 /** Aim toward the house's middle: the window is at its left. Share of the half view, positive = right. */
 const AIM_RIGHT = 0.12;
 
@@ -67,7 +74,8 @@ export function blendPoseTowardShot(pose: CameraPose, subject: Vector3, restFov:
   const shotHalfTan = halfTan(restFov * LONG_LENS);
   toCamera.subVectors(pose.position, subject);
   // A longer lens from further back: the house keeps its size on screen.
-  const distance = toCamera.length() * (halfTan(restFov) / shotHalfTan);
+  const distance = toCamera.length() * (halfTan(restFov) / shotHalfTan)
+    * (1 + HANG_BACK_DISTANCE * measureRiseAndFall(progress, HANG_BACK, CATCH_UP));
   toCamera.setY(0).normalize();
   const elevation = MathUtils.lerp(CAMERA_ELEVATION, LOW_ELEVATION, measureRiseAndFall(progress, SINK, CLIMB));
   const aimAbove = MathUtils.lerp(AIM_ABOVE, AIM_ABOVE_LOOKING_UP, measureRiseAndFall(progress, LOOK_UP, LOOK_DOWN));

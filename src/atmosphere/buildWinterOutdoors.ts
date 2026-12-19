@@ -71,7 +71,7 @@ function buildSkyDome(panorama: Texture): Mesh<BoxGeometry, ShaderMaterial> {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { panorama: { value: panorama } },
+    uniforms: { panorama: { value: panorama }, mountainDrop: { value: 0 } },
     vertexShader: /* glsl */ `
 varying vec3 vDirection;
 void main() {
@@ -82,10 +82,11 @@ void main() {
     fragmentShader: /* glsl */ `
 varying vec3 vDirection;
 uniform sampler2D panorama;
+uniform float mountainDrop;
 ${WINTER_SKY_GLSL}
 ${PANORAMA_BOUNDS_GLSL}
 void main() {
-  vec2 angles = measureSkyAngles(normalize(vDirection));
+  vec2 angles = measureSkyAngles(normalize(vDirection)) + vec2(0.0, mountainDrop);
   vec2 uv = (angles - vec2(PANORAMA_AZIMUTH.x, PANORAMA_ELEVATION.x))
     / vec2(PANORAMA_AZIMUTH.y - PANORAMA_AZIMUTH.x, PANORAMA_ELEVATION.y - PANORAMA_ELEVATION.x);
   vec3 painted = texture2D(panorama, vec2(uv.x, clamp(uv.y, 0.001, 0.999))).rgb;
@@ -104,6 +105,8 @@ export interface WinterOutdoors {
   group: Group;
   /** 0: the snowfield is gone. 1: it is all there. */
   fadeSnowfield(opacity: number): void;
+  /** Slides the mountains and their sky down by this angle (radians). */
+  lowerMountains(angle: number): void;
 }
 
 export function buildWinterOutdoors(panorama: Texture, layout: RoomLayout): WinterOutdoors {
@@ -117,6 +120,9 @@ export function buildWinterOutdoors(panorama: Texture, layout: RoomLayout): Wint
     group: outdoors,
     fadeSnowfield(opacity) {
       field.material.opacity = opacity;
+    },
+    lowerMountains(angle) {
+      dome.material.uniforms.mountainDrop!.value = angle;
     },
   };
 }

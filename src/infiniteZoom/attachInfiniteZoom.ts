@@ -31,7 +31,7 @@ export interface InfiniteZoom {
 /** Zoom levels per wheel pixel (one level = one window deeper). */
 const ZOOM_PER_PIXEL = 0.0004;
 /** Over the first part of a level, the camera glides from wherever the user orbited to the home view. */
-const GLIDE_TO_HOME_SPAN = 0.35;
+const GLIDE_TO_HOME_SPAN = 0.32;
 /** The wheel moves in steps: three eases in a row keep even the zoom's acceleration continuous. */
 const ZOOM_EASING_RATE = 18;
 /** A window smaller than this many pixels on screen shows its glow, not another render. */
@@ -48,7 +48,7 @@ function easeInOut(x: number): number {
 
 /** Full while the house stands in daylight; gone at rest and at the window, where the room must look like itself. */
 function measureLampGlow(progress: number): number {
-  return easeInOut((progress - 0.08) / 0.26) * (1 - easeInOut((progress - 0.66) / 0.28));
+  return easeInOut((progress - 0.05) / 0.24) * (1 - easeInOut((progress - 0.66) / 0.28));
 }
 
 function readWheelPixels(event: WheelEvent): number {
