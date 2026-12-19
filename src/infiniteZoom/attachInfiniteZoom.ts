@@ -3,12 +3,13 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import type { OpenHouseWindow } from '../decorations/assets/kinds/house';
 import { ROOM_LAYER } from '../atmosphere/sceneLayers';
 import type { WinterViewState } from '../atmosphere/winterScenePass';
+import { attachTouchZoom } from './attachTouchZoom';
 import { blendPoseTowardShot, measureCinematicFov, measureCinematicWeight } from './frameCinematicDive';
 import { createSelfSimilarMap, type CameraPose, type SelfSimilarMap } from './selfSimilarMap';
 import { clipCameraNearPlaneToPlane, createWindowPortal, type ScreenRect } from './windowPortal';
 
 /**
- * Wheel / trackpad zoom that dives into a tiny house's window, where the same room waits, forever.
+ * Wheel / trackpad / touch zoom that dives into a tiny house's window, where the same room waits, forever.
  * The scene exists once: the room inside the window is the same scene drawn again from a camera
  * scaled up by the self-similar map, shown through a portal quad. Zoom level z: integer part = how
  * many windows deep, fraction = progress toward the next window.
@@ -88,10 +89,14 @@ export function attachInfiniteZoom(options: {
   let zoom = 0;
   let zoomTarget = 0;
   const easedZoom = [0, 0];
+  const zoomBy = (levels: number): void => {
+    zoomTarget = Math.max(0, zoomTarget + levels);
+  };
   renderer.domElement.addEventListener('wheel', (event) => {
     event.preventDefault();
-    zoomTarget = Math.max(0, zoomTarget - readWheelPixels(event) * ZOOM_PER_PIXEL);
+    zoomBy(-readWheelPixels(event) * ZOOM_PER_PIXEL);
   }, { passive: false });
+  const touchZoom = attachTouchZoom(renderer.domElement, controls, zoomBy);
 
   const viewCamera = new PerspectiveCamera();
   const levelCameras = [new PerspectiveCamera(), new PerspectiveCamera()];
@@ -124,6 +129,7 @@ export function attachInfiniteZoom(options: {
   return {
     viewCamera,
     renderWindowViews(delta) {
+      touchZoom.advanceMomentum(delta);
       const follow = 1 - Math.exp(-delta * ZOOM_EASING_RATE);
       easedZoom[0]! += (zoomTarget - easedZoom[0]!) * follow;
       easedZoom[1]! += (easedZoom[0]! - easedZoom[1]!) * follow;

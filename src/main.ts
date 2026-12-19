@@ -264,6 +264,7 @@ function startApp(rockies: Texture): void {
   };
 
   let frameRequested = false;
+  let lastZoomLevel = 0;
   const renderFrame = (timestamp: number): void => {
     frameRequested = false;
     timer.update(timestamp);
@@ -272,7 +273,10 @@ function startApp(rockies: Texture): void {
     controls.update();
     renderer.info.reset();
     zoom.renderWindowViews(delta);
-    fadeTextWithZoom(zoom.readZoomLevel());
+    const zoomLevel = zoom.readZoomLevel();
+    if (zoomLevel !== lastZoomLevel) requestSceneCaptureWhenStill();
+    lastZoomLevel = zoomLevel;
+    fadeTextWithZoom(zoomLevel);
     composer.render(delta);
     if (sceneCaptureRequested) {
       sceneCaptureRequested = false;
@@ -287,7 +291,6 @@ function startApp(rockies: Texture): void {
     requestAnimationFrame(renderFrame);
   };
   controls.addEventListener('change', requestSceneCaptureWhenStill);
-  renderer.domElement.addEventListener('wheel', requestSceneCaptureWhenStill);
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -314,6 +317,7 @@ function startApp(rockies: Texture): void {
   Object.assign(window, {
     treeReady: true,
     jumpToZoom: zoom.jumpToZoom,
+    readZoomLevel: zoom.readZoomLevel,
     /** Debug: average GPU+CPU time of one full frame, in ms. */
     measureFrameMs: (frames = 30): number => {
       const gl = renderer.getContext();
