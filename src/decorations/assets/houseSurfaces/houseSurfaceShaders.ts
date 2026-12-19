@@ -1,9 +1,9 @@
 // Bake shaders for the village houses' surfaces. Each renders one tile of a procedural material
-// (plaster, clapboard, brick, shingles, painted wood, louvers, fieldstone, snow) into albedo,
+// (plaster, clapboard, brick, shingles, painted wood, louvers, fieldstone, cliff rock, snow) into albedo,
 // normal and AO/roughness maps that repeat seamlessly. Faces map 1 tile = `domain` cm.
 import { TILED_NOISE } from '../../../fireplace/glsl/noise';
 
-export const HOUSE_SURFACE_KINDS = ['plaster', 'clapboard', 'brick', 'shingle', 'paintedWood', 'louver', 'stone', 'snow', 'planks'] as const;
+export const HOUSE_SURFACE_KINDS = ['plaster', 'clapboard', 'brick', 'shingle', 'paintedWood', 'louver', 'stone', 'snow', 'planks', 'cliff'] as const;
 export type HouseSurfaceKind = (typeof HOUSE_SURFACE_KINDS)[number];
 
 /** Tile size in cm. Repeating features (boards, bricks, shingles, slats) fit a whole number of times. */
@@ -223,9 +223,30 @@ Surface measureSurface(vec2 face) {
 }
 `;
 
+/** Bare layered rock: slanting beds, a few cracks, gritty grain, pale mineral streaks. */
+const CLIFF = /* glsl */`
+Surface measureSurface(vec2 face) {
+  vec2 warp = 0.9 * vec2(tiledFbm(face + uSeed, 1.2), tiledFbm(face + 4.0, 1.2));
+  float beds = tiledFbmAniso(face + warp, vec2(0.35, 2.6));
+  vec3 v = tiledVoronoi(face + warp, vec2(5.0, 4.0));
+  float grit = tiledFbm(face + 11.0, 9.0);
+  // Cracks come and go: whole cell outlines would read as paving.
+  float crack = (1.0 - smoothstep(0.0, 0.05, v.y - v.x)) * smoothstep(0.5, 0.68, tiledFbm(face + 27.0, 1.1));
+  float tone = tiledFbm(face + 21.0, 0.9);
+  float streak = smoothstep(0.62, 0.85, tiledFbmAniso(face + 17.0, vec2(2.5, 0.35)));
+  Surface s;
+  s.height = 0.14 * beds + 0.03 * v.z + 0.06 * grit - 0.04 * crack;
+  vec3 rock = mix(uColorB, uColorA, smoothstep(0.2, 0.7, 0.6 * beds + 0.4 * tone + 0.12 * (v.z - 0.5)));
+  s.albedo = rock * (0.75 + 0.5 * grit) * (1.0 + 0.18 * streak) * (1.0 - 0.45 * crack);
+  s.roughness = 0.92;
+  s.ao = (1.0 - 0.4 * crack) * (0.75 + 0.25 * beds);
+  return s;
+}
+`;
+
 const BY_KIND: Record<HouseSurfaceKind, string> = {
   plaster: PLASTER, clapboard: CLAPBOARD, brick: BRICK, shingle: SHINGLE,
-  paintedWood: PAINTED_WOOD, louver: LOUVER, stone: STONE, snow: SNOW, planks: PLANKS,
+  paintedWood: PAINTED_WOOD, louver: LOUVER, stone: STONE, snow: SNOW, planks: PLANKS, cliff: CLIFF,
 };
 
 const MAIN = /* glsl */`

@@ -81,6 +81,8 @@ export interface OpenHouseWindow {
 export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: HouseParams, withLights: boolean,
   options: {
     openWindow?: boolean; foundationDepth?: number;
+    /** Something else carries the house (a rock spike): no base plate or ground snow, and what stood on the plate moves in close. */
+    perched?: boolean;
     /** Baked surface maps; without it, the house uses flat colors. */
     surfaces?: HouseSurfaceLibrary;
     /** Shared across houses so their decorations batch together. */
@@ -116,8 +118,8 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   const baseW = W + 4, baseD = D + 5;
   // The plate's top sits at 0.5; a foundation extends it down into uneven ground so it never floats.
   const baseH = 0.5 + (options.foundationDepth ?? 0);
-  kit.addPart(house, createSegmentedBoxFactory(baseW, baseH, baseD, 1), stone, { name: 'base', position: [0, 0.5 - baseH / 2, 0] });
-  if (p.snow) {
+  if (!options.perched) kit.addPart(house, createSegmentedBoxFactory(baseW, baseH, baseD, 1), stone, { name: 'base', position: [0, 0.5 - baseH / 2, 0] });
+  if (p.snow && !options.perched) {
     // Snow drifts up against the walls and dips around the doorstep.
     const halfW = W / 2 + 0.15, halfD = D / 2 + 0.15;
     kit.addPart(house, createDeformedFactory(createSegmentedBoxFactory(baseW - 0.2, 0.3, baseD - 0.2, 0.45), (v) => {
@@ -223,7 +225,8 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   // Little snowy firs at the front corners of the base plate.
   for (const sx of [-1, 1]) {
     const fir = new THREE.Group();
-    fir.position.set(sx * (W / 2 + 1.0), 0.15, D / 2 + 1.35);
+    if (options.perched) fir.position.set(sx * (W / 2 + 0.75), 0.05, sx > 0 ? -D / 2 + 0.4 : D / 2 + 0.2);
+    else fir.position.set(sx * (W / 2 + 1.0), 0.15, D / 2 + 1.35);
     body.add(fir);
     addLittleFir(kit, fir, rng, christmas, sx > 0 ? 2.6 : 2.0);
   }
@@ -265,8 +268,8 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
       };
     }
     if (lit && spec.y < floorH) {
-      const glow = createGlowPool(lightColor, 1.6, 0.35);
-      glow.position.set(spec.x, -spec.y + 0.42, halfDepth + 1.4);
+      const glow = createGlowPool(lightColor, options.perched ? 1.1 : 1.6, 0.35);
+      glow.position.set(spec.x, -spec.y + 0.42, halfDepth + (options.perched ? 1 : 1.4));
       holder.add(glow);
       pool.push(glow);
     }
@@ -281,6 +284,7 @@ export function buildHouse(kit: PartKit, parent: THREE.Object3D, rng: Rng, p: Ho
   }
   return {
     openWindow: openWindow as OpenHouseWindow | null,
+    doorX,
     animate: (time: number) => {
       if (!p.flicker || !p.lightsOn) return;
       const flicker = 0.85 + 0.1 * Math.sin(time * 7.3 + p.seed) + 0.05 * Math.sin(time * 17.1);

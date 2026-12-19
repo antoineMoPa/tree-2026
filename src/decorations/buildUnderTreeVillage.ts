@@ -13,6 +13,8 @@ import { buildFoamSnowPatch, SNOW_PATCH_TOP } from './buildFoamSnowPatch';
 import { createHouseSurfaceLibrary, type HouseSurfaceLibrary } from './assets/houseSurfaces/bakeHouseSurfaces';
 import { applyPlanarSurfaceUvs, bakeVertexOcclusion } from './assets/houseSurfaces/finishHouseSurfaces';
 import { createChristmasMaterials, type ChristmasMaterials } from './assets/kinds/houseChristmas';
+import { buildRockSpike, traceSpikeFoot } from './rockSpike/buildRockSpike';
+import { DEFAULT_ROCK_SPIKE } from './rockSpike/shapeRockSpike';
 import { bakeSnowContactShadows, measureShadowFootprint, moveFootprintsToWorld, type ShadowFootprint } from './bakeSnowContactShadows';
 
 /** The glowing tree, the main light at night: baked shadows fall away from it (room meters). */
@@ -32,6 +34,8 @@ const HOUSE_SPOTS_CM: ReadonlyArray<{ x: number; z: number; seed: number }> = [
 
 /** This house's front window opens onto a tiny copy of the room: the infinite zoom dives through it. */
 const PORTAL_HOUSE_SEED = 3;
+/** The portal house stands on a spike of rock; its base plate's top, at this height in the house, becomes the rock's top (cm). */
+const HOUSE_BASE_TOP_CM = 0.5;
 /** The foam dips up to SNOW_PATCH_TOP below where houses stand: sink their base plates that deep (cm). */
 const HOUSE_FOUNDATION_CM = 2.5;
 
@@ -76,7 +80,9 @@ function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterial
   const houses = kit.root;
   const animators: Array<(time: number) => void> = [];
   let portalWindow: OpenHouseWindow | null = null;
+  const footprints: ShadowFootprint[] = [];
   for (const spot of HOUSE_SPOTS_CM) {
+    const isPortalHouse = spot.seed === PORTAL_HOUSE_SEED;
     const house = new THREE.Group();
     house.position.set(spot.x, 0, spot.z);
     house.rotation.y = Math.PI / 2 + ((spot.seed % 5) - 2) * 0.12;
@@ -84,15 +90,25 @@ function buildHouses(surfaces: HouseSurfaceLibrary, christmas: ChristmasMaterial
     const params: HouseParams = { ...(houseAsset.defaults as HouseParams), seed: spot.seed, style: 'random', floors: spot.seed === 14 ? 2 : 1 };
     // No point light per house: the lit panes glow (bloom) and cast a fake light pool on the snow.
     const built = buildHouse(kit, house, createSeededRng(spot.seed), params, false, {
-      openWindow: spot.seed === PORTAL_HOUSE_SEED, foundationDepth: HOUSE_FOUNDATION_CM, surfaces, christmas,
+      openWindow: isPortalHouse, perched: isPortalHouse, foundationDepth: HOUSE_FOUNDATION_CM, surfaces, christmas,
     });
     applyPlanarSurfaceUvs(house);
     bakeVertexOcclusion(house);
     if (built.animate) animators.push(built.animate);
     portalWindow ??= built.openWindow;
+    if (isPortalHouse) {
+      const spike = new THREE.Group();
+      spike.position.copy(house.position);
+      spike.rotation.copy(house.rotation);
+      houses.add(spike);
+      buildRockSpike(kit, spike, DEFAULT_ROCK_SPIKE, { halfWidth: params.width / 2 + 0.15, halfDepth: params.depth / 2 + 0.15, doorX: built.doorX }, surfaces);
+      house.position.y = DEFAULT_ROCK_SPIKE.height - HOUSE_BASE_TOP_CM;
+      footprints.push({ corners: traceSpikeFoot(spike, DEFAULT_ROCK_SPIKE, houses), height: DEFAULT_ROCK_SPIKE.height });
+    } else {
+      footprints.push(measureShadowFootprint(house, houses));
+    }
   }
   if (!portalWindow) throw new Error(`House ${PORTAL_HOUSE_SEED} has no open window`);
-  const footprints = [...houses.children].map((house) => measureShadowFootprint(house, houses));
   // Pane materials keep their identity through batching, so the fireplace flicker still works.
   mergeStaticMeshesByMaterial(houses);
   return { group: houses, animators, footprints, portalWindow };
