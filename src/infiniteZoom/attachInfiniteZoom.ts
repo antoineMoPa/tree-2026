@@ -65,6 +65,8 @@ export function attachInfiniteZoom(options: {
   controls: OrbitControls;
   window: OpenHouseWindow;
   glowColor: Color;
+  /** The room stays dark around the house all the way: its window needs no extra glow. */
+  staysIndoors: boolean;
 }): InfiniteZoom {
   const { renderer, scene, orbitCamera, controls } = options;
   controls.enableZoom = false;
@@ -175,7 +177,7 @@ export function attachInfiniteZoom(options: {
         portal.showInWindow(farView);
         nearView = portal.renderViewIntoSlot(scene, nearCamera, 0, nearRect);
       }
-      portal.showInWindow(nearView, measureLampGlow(viewProgress));
+      portal.showInWindow(nearView, options.staysIndoors ? 0 : measureLampGlow(viewProgress));
     },
     readZoomLevel: () => zoom,
     readViewState: () => ({

@@ -56,6 +56,8 @@ export class WinterScenePass extends Pass {
     /** Sets the scene for a point of the dive; (0, 0) is the room at rest, as seen through windows. */
     private readonly followDive: (daylight: number, progress: number) => void,
     private readonly fadeWalls: (opacity: number) => void,
+    /** The room never dissolves: the dive to the window happens indoors. */
+    private readonly staysIndoors: boolean,
   ) {
     super();
     this.needsSwap = false;
@@ -75,6 +77,7 @@ export class WinterScenePass extends Pass {
 
   /** Draws one dissolving frame before anyone scrolls, so shaders and the panorama are ready on the GPU. */
   preloadWinterView(renderer: WebGLRenderer): void {
+    if (this.staysIndoors) return;
     const scrap = new WebGLRenderTarget(1, 1);
     this.drawView(renderer, scrap, { ...this.readViewState(), progress: (DISSOLVE_SPAN[0] + DISSOLVE_SPAN[1]) / 2 });
     // Reading a pixel back waits for the GPU: the load spinner covers it, the first scroll would not.
@@ -84,7 +87,7 @@ export class WinterScenePass extends Pass {
   }
 
   private drawView(renderer: WebGLRenderer, output: WebGLRenderTarget, state: WinterViewState): void {
-    const dissolve = MathUtils.smoothstep(state.progress, ...DISSOLVE_SPAN);
+    const dissolve = this.staysIndoors ? 0 : MathUtils.smoothstep(state.progress, ...DISSOLVE_SPAN);
     this.sceneTarget.resolveDepthBuffer = dissolve > 0; // only the air reads it
     if (dissolve === 0) {
       this.drawScene(renderer);

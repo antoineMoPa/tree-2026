@@ -132,11 +132,11 @@ function buildTree(quality: QualityLevel): { tree: Group; needles: ReturnType<ty
 }
 
 /** The scene (its pass antialiases it), then bloom on what glows above 1 (bulbs, star, lamps), then tone mapping. */
-function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoom, outdoors: WinterOutdoors, followDive: (daylight: number, progress: number) => void, fadeWalls: (opacity: number) => void): { composer: EffectComposer; bloom: UnrealBloomPass; scenePass: WinterScenePass } {
+function createComposer(renderer: WebGLRenderer, scene: Scene, zoom: InfiniteZoom, outdoors: WinterOutdoors, followDive: (daylight: number, progress: number) => void, fadeWalls: (opacity: number) => void, staysIndoors: boolean): { composer: EffectComposer; bloom: UnrealBloomPass; scenePass: WinterScenePass } {
   const size = renderer.getDrawingBufferSize(new Vector2());
   const target = new WebGLRenderTarget(size.x, size.y, { type: HalfFloatType });
   const composer = new EffectComposer(renderer, target);
-  const scenePass = new WinterScenePass(scene, zoom.viewCamera, zoom.readViewState, outdoors, followDive, fadeWalls);
+  const scenePass = new WinterScenePass(scene, zoom.viewCamera, zoom.readViewState, outdoors, followDive, fadeWalls, staysIndoors);
   composer.addPass(scenePass);
   const bloom = new UnrealBloomPass(new Vector2(window.innerWidth, window.innerHeight), 0.5, 0.35, 1.0);
   composer.addPass(bloom);
@@ -150,6 +150,7 @@ function startApp(rockies: Texture): void {
   skipUnlitPointLights();
   const startTime = performance.now();
   const quality = QUALITY;
+  const staysIndoors = readNoFadeFromUrl();
   const renderer = createRenderer();
   const scene = new Scene();
   scene.background = new Color('#07060a');
@@ -231,13 +232,14 @@ function startApp(rockies: Texture): void {
   const zoom = attachInfiniteZoom({
     renderer, scene, orbitCamera: camera, controls, window: village.portalWindow,
     glowColor: new Color(WARM_LIGHT).multiplyScalar(2.2),
+    staysIndoors,
   });
   const viewCamera = zoom.viewCamera;
   zoom.renderWindowViews(0);
   const { composer, bloom, scenePass } = createComposer(renderer, scene, zoom, outdoors, (daylight, progress) => {
     lightScene(daylight);
     village.followDive(daylight, progress);
-  }, dissolvingWalls.fadeWalls);
+  }, dissolvingWalls.fadeWalls, staysIndoors);
   renderer.info.autoReset = false;
   const timer = new Timer();
   // The greeting text reflects and is lit by the scene: snapshot the frame (right after a render,
@@ -337,6 +339,11 @@ function fadeTextWithZoom(zoomLevel: number): void {
   if (opacity === textOpacity) return;
   textOpacity = opacity;
   document.documentElement.style.setProperty('--zoom-text-opacity', String(opacity));
+}
+
+/** `?nofade` keeps the room around the dive, with no dissolve to the winter outdoors. */
+function readNoFadeFromUrl(): boolean {
+  return new URLSearchParams(location.search).has('nofade');
 }
 
 /** `?builder` opens the message editor; `?m=…` shows a friend's personal greeting. */
